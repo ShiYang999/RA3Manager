@@ -33,24 +33,33 @@ jobs:
             code/RA3Manager.exe
             README.md
             LICENSE
+
   release:
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Fix Windows test paths and publish v2.1.1'))
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_name != 'v2.2.0'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: RA3Manager-Windows
           path: dist
-      - name: Publish tested manager
+      - name: Publish Full
         env:
-          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.1.1' }}
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
         run: |
-          set -eu
-          test -s dist/code/RA3Manager.exe
-          mv dist/code/RA3Manager.exe dist/
-          (cd dist && zip ../"RA3Manager-$VERSION-Windows.zip" RA3Manager.exe LICENSE README.md)
-          gh release create "$VERSION" "RA3Manager-$VERSION-Windows.zip" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "RA3Manager $VERSION" --notes "支持单机、联机与自定义配置，插件切换、备份和还原。附件仅含管理器及说明，游戏与第三方插件需自行准备。"
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          gh release download v2.2.0 -R "$GITHUB_REPOSITORY" -p RA3Manager-v2.2.0-Full.zip
+          echo 'e97efb28fa6a7cdb3cdfcd7c935f4d2d6fdada500d1f55f9f2b390f4212b2936  RA3Manager-v2.2.0-Full.zip' | sha256sum -c -
+          unzip -q RA3Manager-v2.2.0-Full.zip -d stage
+          cp dist/code/RA3Manager.exe README.md LICENSE stage/RA3Manager/
+          cp defaults/*.ini stage/RA3Manager/Config/
+          sed -i "s/2[.]2[.]0/${VERSION#v}/g" stage/RA3Manager/使用说明.txt
+          (cd stage && zip -qr "../RA3Manager-$VERSION-Full.zip" RA3Manager)
+          gh release create "$VERSION" "RA3Manager-$VERSION-Full.zip" --repo "$GITHUB_REPOSITORY" --verify-tag --title "RA3Manager $VERSION" --generate-notes
