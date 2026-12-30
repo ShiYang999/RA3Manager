@@ -1,0 +1,55 @@
+name: Windows build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build manager
+        shell: cmd
+        run: call code\build.cmd
+      - name: Run profile tests
+        shell: pwsh
+        run: |
+          & "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" /nologo /codepage:65001 /r:System.Core.dll /out:ProfileTests.exe code/Engine.cs code/ProfileTests.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\ProfileTests.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RA3Manager-Windows
+          if-no-files-found: error
+          path: |
+            code/RA3Manager.exe
+            README.md
+            LICENSE
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v2.1.1'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RA3Manager-Windows
+          path: dist
+      - name: Publish tested manager
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test -s dist/code/RA3Manager.exe
+          mv dist/code/RA3Manager.exe dist/
+          (cd dist && zip ../RA3Manager-2.1.1-Windows.zip RA3Manager.exe LICENSE README.md)
+          gh release create v2.1.1 RA3Manager-2.1.1-Windows.zip --repo "$GITHUB_REPOSITORY" --verify-tag --title "RA3Manager v2.1.1" --notes "首次开源发布。支持单机、联机与自定义配置，插件切换、备份和还原。附件仅含管理器及说明，游戏与第三方插件需自行准备。"
