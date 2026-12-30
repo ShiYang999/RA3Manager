@@ -8,12 +8,12 @@ using System.Windows.Forms;
 using System.ComponentModel;
 using System.Threading;
 using System.Reflection;
-[assembly: AssemblyVersion("2.1.1.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
 [assembly: AssemblyTitle("红警 3 综合插件管理器")]
 namespace CoronaPack {
 class Manager:Form{
  static Color bg=Color.FromArgb(31,32,36),red=Color.FromArgb(159,34,39),gold=Palette.Accent,white=Palette.Ink,gray=Palette.Muted;
- readonly Button[] tabs=new Button[3];readonly Toggle[] sw=new Toggle[6];
+ readonly Button[] tabs=new Button[3];readonly Toggle[] sw=new Toggle[6];Toggle adjSw;Button adjConsole;
  readonly Profile[] modes={new Profile(0),new Profile(1),new Profile(2)};
  readonly ChoiceBox edition=new ChoiceBox();
  readonly System.Collections.Generic.Dictionary<Control,int> positions=new System.Collections.Generic.Dictionary<Control,int>();
@@ -42,8 +42,8 @@ class Manager:Form{
  Manager(){
  AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterScreen;Text="红警 3   |   综合插件管理器";BackColor=bg;ForeColor=white;
  FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;DoubleBuffered=true;Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
- var area=Screen.PrimaryScreen.WorkingArea;using(var g=CreateGraphics())scale=Math.Min(g.DpiX/96f,Math.Min((area.Height-56)/784f,(area.Width-32)/756f));
- ClientSize=new Size(S(756),S(784));Font=Face(14,false);
+ var area=Screen.PrimaryScreen.WorkingArea;using(var g=CreateGraphics())scale=Math.Min(g.DpiX/96f,Math.Min((area.Height-56)/880f,(area.Width-32)/756f));
+ ClientSize=new Size(S(756),S(880));Font=Face(14,false);
  var header=Put(new Panel(),0,0,756,82);header.Paint+=delegate(object o,PaintEventArgs a){
  var g=a.Graphics;g.ScaleTransform(scale,scale);g.SmoothingMode=SmoothingMode.AntiAlias;
  using(var fill=new LinearGradientBrush(new Rectangle(0,0,756,82),Color.FromArgb(139,27,35),Color.FromArgb(38,23,28),0f))g.FillRectangle(fill,0,0,756,82);
@@ -51,7 +51,7 @@ class Manager:Form{
  using(var ink=new SolidBrush(gold))using(var big=new Font("Microsoft YaHei UI",23,FontStyle.Bold,GraphicsUnit.Pixel))using(var little=new Font("Microsoft YaHei UI",13,GraphicsUnit.Pixel)){
  var star=Enumerable.Range(0,10).Select(k=>{double v=k*Math.PI/5,r=k%2==0?22:10;return new PointF(47+(float)(r*Math.Sin(v)),41-(float)(r*Math.Cos(v)));}).ToArray();
  g.FillPolygon(ink,star);g.DrawEllipse(Pens.BurlyWood,20,14,54,54);
- g.DrawString("红警 3  综合插件管理器",big,Brushes.White,88,11);g.DrawString("RA3  1.12     /     v2.1.1",little,ink,91,49);
+ g.DrawString("红警 3  综合插件管理器",big,Brushes.White,88,11);g.DrawString("RA3  1.12     /     v2.2.0",little,ink,91,49);
  g.DrawLine(Pens.BurlyWood,0,81,756,81);}};
  Section("游戏目录",93);info=L("",266,93,463,28,gold,13);info.TextAlign=ContentAlignment.MiddleRight;
  path=L("首次使用请手动选择游戏目录",25,125,587,34,white);path.BackColor=Color.FromArgb(20,21,24);path.Padding=new Padding(S(8),0,0,0);
@@ -80,9 +80,21 @@ class Manager:Form{
  advanced=B("高级配置",502,387,138,32,Advanced);
  mtOn=L("已启用",590,387,137,32,gold,15,true);mtOn.TextAlign=ContentAlignment.MiddleRight;
  hot=L("Ctrl + Alt + R",502,602,138,27,gold,13,true);hot.TextAlign=ContentAlignment.MiddleCenter;
- Line(652);status=L("",25,655,705,30,gold,13);
- restore=B("还原初始备份",25,687,135,39,Restore);B("插件目录",171,687,105,39,delegate{Process.Start("explorer.exe","\""+Engine.Plugins+"\"");});
- apply=B("应用配置",556,687,174,39,Apply);apply.BackColor=red;apply.FlatAppearance.BorderColor=gold;
+ Section("游戏增强",652);
+ int adjY=684;Line(adjY);
+ Put(new SettingIcon(4),25,adjY+10,38,38);
+ var adjName=L("RA3 副官",76,adjY+5,393,25,white,15,true);
+ var adjDetail=L("随游戏启动自动加载；按当前档位自动选版本",76,adjY+29,415,23,gray,13);
+ adjConsole=B("副官控制台",502,adjY+13,138,32,AdjutantConsole);
+ adjSw=Put(new Toggle("启用副官"),667,adjY+10,60,38);
+ adjSw.CheckedChanged+=delegate{if(updating)return;P.adjutant=adjSw.Checked;UpdateUI();Try(Persist);};
+ adjName.Click+=delegate{if(adjSw.Enabled)adjSw.Checked=!adjSw.Checked;};
+ tips.SetToolTip(adjSw,"随游戏启动自动加载副官。单机档加载非联机版，联机档加载联机版；关闭后不加载。更改后需应用配置。");
+ tips.SetToolTip(adjDetail,"随游戏启动自动加载副官。单机档加载非联机版，联机档加载联机版；关闭后不加载。更改后需应用配置。");
+ tips.SetToolTip(adjConsole,"先启动游戏并进入主菜单，再打开与当前已部署版本匹配的副官控制台。");
+ Line(748);status=L("",25,751,705,30,gold,13);
+ restore=B("还原初始备份",25,783,135,39,Restore);B("插件目录",171,783,105,39,delegate{Process.Start("explorer.exe","\""+Engine.Plugins+"\"");});
+ apply=B("应用配置",556,783,174,39,Apply);apply.BackColor=red;apply.FlatAppearance.BorderColor=gold;
  FormClosing+=delegate(object o,FormClosingEventArgs a){if(busy)a.Cancel=true;};
  Shown+=delegate{Try(LoadAll);};
  }
@@ -132,7 +144,7 @@ class Manager:Form{
    c.Top=S(y+(y>=225?42:0)-(net?(y>=652?278:y>=316?58:0):0));
   }
   fps.Left=S(net?590:502);
-  ClientSize=new Size(S(756),S(net?506:784));
+   ClientSize=new Size(S(756),S(net?602:880));
   if(Visible&&Bottom>Screen.FromControl(this).WorkingArea.Bottom)Top=Math.Max(Screen.FromControl(this).WorkingArea.Top,Screen.FromControl(this).WorkingArea.Bottom-Height);
   ResumeLayout();
  }
@@ -146,7 +158,7 @@ class Manager:Form{
   for(int i=0;i<6;i++){sw[i].Checked=P.Flags[i];sw[i].Enabled=mode==2&&(i!=4||P.far);}
   fps.Enabled=P.high;fps.SelectedIndex=Array.IndexOf(Profile.Rates,P.fps);
   zoom.Enabled=mode==0||mode==2&&P.far;zoom.SelectedIndex=P.far?(P.zoom-100)/5:0;
-  hot.ForeColor=P.repair?gold:gray;updating=false;
+  hot.ForeColor=P.repair?gold:gray;adjSw.Checked=P.adjutant;updating=false;
   bool rec=game!=null&&game.Recovering;
   apply.Enabled=game!=null&&edition.SelectedIndex>0&&!rec;apply.Text="应用"+Profile.Titles[mode]+"配置";
   restore.Text=rec?"恢复上次现场":"还原初始备份";restore.Enabled=game!=null&&(rec||Directory.Exists(game.first));
@@ -173,6 +185,15 @@ class Manager:Form{
   P.steam=edition.SelectedIndex==2;string sha=P.high?Engine.Hash(Engine.Read(Engine.Exe())):"";
   if(P.high&&sha!=Engine.Tool&&!Ask("检测到替换过的第三方 EXE，将调用它处理原版副本。仅在信任其来源时继续。\n"+Engine.Exe()+"\nSHA256 "+sha))return;
   Persist();Run(delegate{game.Apply(P,sha);});
+ }
+ void AdjutantConsole(){
+  if(game==null)throw new IOException("请先选择游戏目录。");
+  if(!Engine.Running())throw new IOException("请先启动游戏并进入主菜单，再打开副官控制台。\n副官会随游戏启动自动加载，不需要再手动注入。");
+  string variant=game.AdjutantVariant();
+  if(variant==null)throw new IOException("当前游戏目录没有部署副官，或副官未启用。\n请先勾选“启用副官”并应用配置。");
+  string launcher=Path.Combine(Engine.Plugins,"Adjutant",variant,"adjutant_launcher.exe");
+  if(!File.Exists(launcher))throw new IOException("缺少副官控制台 "+launcher);
+  Process.Start(new ProcessStartInfo(launcher){WorkingDirectory=Path.GetDirectoryName(launcher),UseShellExecute=true});
  }
  void Run(Action work){
   busy=true;Enabled=false;UseWaitCursor=true;status.Text=work==null?"正在核对当前文件…":"正在备份并校验文件，请勿启动游戏…";

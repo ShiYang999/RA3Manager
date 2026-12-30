@@ -19,6 +19,8 @@ namespace SAGEUnlocked
     {
         public static int Run(string dir)
         {
+            try { AdjutantHost.Load(dir); }
+            catch (Exception error) { AutoZoom.Log(dir, "Adjutant disabled: " + error.Message); }
             try { AutoZoom.Install(dir); }
             catch (Exception error) { AutoZoom.Log(dir, "Camera disabled: " + error.Message); }
             try { AutoRepair.Install(dir); }

@@ -126,6 +126,15 @@ namespace CoronaPack
                         g.DrawLines(p, new[] { new Point(20,12), new Point(28,12), new Point(28,20) });
                         g.DrawLines(p, new[] { new Point(12,20), new Point(12,28), new Point(20,28) });
                         break;
+                    case 4:
+                        // AI adjutant: a small robot face.
+                        g.DrawEllipse(p, 12, 12, 16, 16);
+                        g.DrawLine(p, 20, 12, 20, 7);
+                        g.DrawEllipse(p, 18, 4, 4, 4);
+                        g.DrawLine(p, 15, 18, 17, 18);
+                        g.DrawLine(p, 23, 18, 25, 18);
+                        g.DrawLine(p, 17, 24, 23, 24);
+                        break;
                     default:
                         g.DrawPolygon(p, new[] {
                             new Point(17,11), new Point(23,11), new Point(23,17), new Point(29,17),

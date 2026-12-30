@@ -5,6 +5,7 @@ class ProfileTests {
     static void Assert(bool ok) { if(!ok) throw new Exception("Profile test failed"); }
     static void Main() {
         var custom = new Profile(2);
+        foreach(int m in new[]{0,1,2}){var a=new Profile(m);Assert(a.adjutant==(m==0)&&a.zoom==150&&a.fps==0);string s=a.Encode();Assert(Profile.Decode(s.Substring(0,s.LastIndexOf(","))).adjutant==(m==0));a.adjutant=!a.adjutant;Assert(Profile.Decode(a.Encode()).adjutant==(m!=0));}
         custom.Toggle(0,true);
         custom.Toggle(1,true);
         Assert(!custom.mod && custom.high);

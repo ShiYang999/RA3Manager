@@ -6,13 +6,14 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Globalization;
 using System.Collections.Generic;
+using System.Threading;
 namespace CoronaPack {
 public class Profile {
  public int mask; public bool steam; public int mode, fps, zoom=150;
- public bool mod,high,mt=true,far,auto,repair;
+ public bool mod,high,mt=true,far,auto,repair,adjutant=false;
  public static readonly string[] Titles={"单机","联机","自定义"};
  public static readonly int[] Rates={0,60,90,120,144};
- public Profile(int m){mask=m==0?31:0;mode=m;mod=m==0;high=m==1;far=auto=repair=m!=1;}
+ public Profile(int m){adjutant=m==0;mask=m==0?31:0;mode=m;mod=m==0;high=m==1;far=auto=repair=m!=1;}
  public void Toggle(int i,bool v){
   switch(i){case 0:mod=v;if(v)high=false;break;case 1:high=v;if(v)mod=false;break;case 2:mt=v;break;
   case 3:far=v;if(v&&zoom<=100)zoom=150;break;case 4:auto=v;break;case 5:repair=v;break;}
@@ -22,12 +23,12 @@ public class Profile {
   if(mask<0||mask>31||mode==0&&mask!=31||mode==1&&mask!=0||mode<0||mode>2||!Rates.Contains(fps)||zoom<100||zoom>150||zoom%5!=0||mod&&high||far&&zoom==100)throw new IOException("配置不合法，请恢复默认。");
   if(mode==1&&(!high||!mt||far||repair||auto)||mode==0&&(!mod||!mt||!repair||!auto))throw new IOException("预设开关异常。");
  }
- public string Encode(){return String.Join(",",mode,mod,high,mt,far,auto,repair,fps,zoom,mask);}
+  public string Encode(){return String.Join(",",mode,mod,high,mt,far,auto,repair,fps,zoom,mask,adjutant);}
  public static Profile Decode(string s){
   var x=s.Split(new[]{','});var p=new Profile(int.Parse(x[0]));
-  p.mod=bool.Parse(x[1]);p.high=bool.Parse(x[2]);p.mt=bool.Parse(x[3]);p.far=bool.Parse(x[4]);p.auto=bool.Parse(x[5]);p.repair=bool.Parse(x[6]);p.fps=int.Parse(x[7]);p.zoom=int.Parse(x[8]);if(x.Length>9&&p.mode==2)p.mask=int.Parse(x[9]);p.Check();return p;
+  p.mod=bool.Parse(x[1]);p.high=bool.Parse(x[2]);p.mt=bool.Parse(x[3]);p.far=bool.Parse(x[4]);p.auto=bool.Parse(x[5]);p.repair=bool.Parse(x[6]);p.fps=int.Parse(x[7]);p.zoom=int.Parse(x[8]);if(x.Length>9&&p.mode==2)p.mask=int.Parse(x[9]);if(x.Length>10)p.adjutant=bool.Parse(x[10]);p.Check();return p;
  }
- public string Name{get{return Titles[mode]+" · "+(mod?(steam?"Steam 60 帧":"学习版 60 帧"):high?"小琪 "+(fps==0?"不限帧":fps+" FPS"):"原版")+(far?" · "+(zoom/100m).ToString("0.00")+" 倍":"");}}
+ public string Name{get{return Titles[mode]+" · "+(mod?(steam?"Steam 60 帧":"学习版 60 帧"):high?"小琪 "+(fps==0?"不限帧":fps+" FPS"):"原版")+(far?" · "+(zoom/100m).ToString("0.00")+" 倍":"")+(adjutant?" · 副官"+(mode==1?"联机版":"非联机版"):"");}}
 }
 public class Engine {
  public static readonly string Home=AppDomain.CurrentDomain.BaseDirectory,Plugins=Path.Combine(Home,"Plugins"),Config=Path.Combine(Home,"Config");
@@ -51,10 +52,40 @@ public class Engine {
  public static void Atomic(string p,byte[] b){
   Safe(p);if(b==null){File.Delete(p);return;}
   Directory.CreateDirectory(Path.GetDirectoryName(p));string tmp=p+"."+Guid.NewGuid().ToString("N")+".tmp";
-  try{using(var f=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){f.Write(b,0,b.Length);f.Flush(true);}
-  if(File.Exists(p))File.Replace(tmp,p,null);else File.Move(tmp,p);}finally{if(File.Exists(tmp))File.Delete(tmp);}
+  Exception last=null;
+  try{
+   for(int attempt=0;attempt<5;attempt++){
+    try{
+     if(!File.Exists(tmp))using(var f=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){f.Write(b,0,b.Length);f.Flush(true);}
+     if(File.Exists(p))File.Replace(tmp,p,null);else File.Move(tmp,p);
+     return;
+    }catch(IOException e){last=e;}
+    catch(UnauthorizedAccessException e){last=e;}
+    if(attempt<4)Thread.Sleep(100*(attempt+1));
+   }
+   throw new IOException("无法替换 "+p+"（文件可能正被占用或没有权限）。"+last.Message,last);
+  }finally{if(File.Exists(tmp))try{File.Delete(tmp);}catch{}}
  }
- public static void Save(string p,string s){Atomic(p,Encoding.UTF8.GetBytes(s));}
+ public static void Save(string p,string s){
+  var b=Encoding.UTF8.GetBytes(s);
+  try{Atomic(p,b);return;}
+  catch(IOException){}
+  catch(UnauthorizedAccessException){}
+  // Configuration/state files do not need ReplaceFile's delete step. Keep
+  // saving if a scanner or sync client briefly holds the old file open.
+  Safe(p);Require(!Directory.Exists(p),"存在同名目录 "+p);
+  Directory.CreateDirectory(Path.GetDirectoryName(p));
+  for(int attempt=0;attempt<5;attempt++){
+   try{
+    using(var f=new FileStream(p,FileMode.Create,FileAccess.Write,FileShare.ReadWrite)){f.Write(b,0,b.Length);f.Flush(true);}
+    return;
+   }catch(Exception e){
+    if(!(e is IOException)&&!(e is UnauthorizedAccessException))throw;
+    if(attempt==4)throw new IOException("无法保存 "+p+"（文件可能正被占用或没有权限）。"+e.Message,e);
+    Thread.Sleep(100*(attempt+1));
+   }
+  }
+ }
  public static byte[] Asset(string dir,string name){
   string p=Path.Combine(Plugins,dir,name);var b=Read(p);Require(b!=null&&b.Length>0,"缺少插件文件 "+p);
   if(name.EndsWith(".dll"))Require(b.Length>512&&b[0]==77&&b[1]==90&&BitConverter.ToUInt16(b,BitConverter.ToInt32(b,60)+4)==332,"需要 32 位 DLL "+name);return b;
@@ -107,8 +138,9 @@ public class Engine {
  public static byte[][] Plan(Profile p,string approved){
   p.Check();var a=new byte[Names.Length][];a[0]=Base(p.mod,p.steam);if(p.high)High(a,p.fps,approved);
   if(p.mt){for(int i=3;i<=5;i++)a[i]=Asset("CoronaMT",Names[i]);a[4]=Tune(a[4],p.mask);}
-  if(p.far||p.repair){
-   a[6]=Asset("SinglePlayerTools",Names[6]);a[8]=Asset("SinglePlayerTools",Names[8]);
+  if(p.far||p.repair||p.adjutant){
+   string variant=Path.Combine("Adjutant",p.mode==1?"Online":"Single");
+   a[6]=p.adjutant?Asset(variant,Names[6]):Asset("SinglePlayerTools",Names[6]);a[8]=Asset("SinglePlayerTools",Names[8]);
    var lines=Encoding.UTF8.GetString(Asset("SinglePlayerTools",Names[7])).TrimStart(new[]{'\ufeff'}).Split(new[]{'\n'}).Where(l=>!new[]{"zoom","autozoom","autorepair"}.Contains(l.Split(new[]{'='})[0].Trim().ToLowerInvariant())).Select(l=>l.TrimEnd(new[]{'\r'}));
    a[7]=Encoding.UTF8.GetBytes(String.Join("\r\n",lines)+"\r\nzoom="+((p.far?p.zoom:100)/100m).ToString("0.00",CultureInfo.InvariantCulture)+"\r\nautozoom="+(p.far&&p.auto?1:0)+"\r\nautorepair="+(p.repair?1:0)+"\r\n");
   }
@@ -127,15 +159,28 @@ public class Engine {
   Require(a[0]!=null&&Sig(a)==m[0],"备份不完整或被改动，已停止。");label=m[1];return a;
  }
  public bool Recovering {get{return Directory.Exists(pending);}}
+ public string AdjutantVariant(){
+  try{
+   byte[] current=Read(Path.Combine(data,Names[6]));if(current==null)return null;
+   string hash=Hash(current);
+   foreach(string variant in new[]{"Single","Online"}){
+    byte[] candidate=Read(Path.Combine(Plugins,"Adjutant",variant,Names[6]));
+    if(candidate!=null&&Hash(candidate)==hash)return variant;
+   }
+  }catch{}
+  return null;
+ }
  public string Status(){
   if(Recovering)return "上次切换未完成，请先恢复现场";
   if(!File.Exists(state))return "尚未接管此目录";
   var x=File.ReadAllLines(state);return Sig(Current())==x[0]?x[1]:"检测到外部改动，请检查文件";
  }
- static void Idle(){
+ public static bool Running(){
   foreach(string s in new[]{"RA3","ra3_1.12","ra3_1.12.game","RA3_1.13","RA3_1.13.game"})
-   Require(Process.GetProcessesByName(s).Length==0,"请退出红警 3 后再切换。");
+   if(Process.GetProcessesByName(s).Length!=0)return true;
+  return false;
  }
+ static void Idle(){Require(!Running(),"请退出红警 3 后再切换。");}
  static void Initial(byte[][] a){
   // The existing game is backup material only. Never patch it in place.
   var b=a[0];
@@ -202,6 +247,7 @@ public class Engine {
   try{
    WriteSet(before,target);Save(state,Sig(target)+"\n"+(p==null?"初始环境":p.Name));Retire();
   }catch(Exception e){
+   Log("apply failed: "+e);
    try{Recover();}catch(Exception ex){throw new IOException("切换中断，备份保留在 "+pending+"。"+ex.Message);}
    throw new IOException("已回滚。"+e.Message);
   }
