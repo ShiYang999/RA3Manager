@@ -13,7 +13,7 @@ namespace CoronaPack {
         readonly List<Action> cleanup=new List<Action>();
         readonly HashSet<string> ok=new HashSet<string>();
         string root,logDir;
-        Map config,launch;
+        Map config,launch,locations=new Map();
         int pid;
 
         void Log(string message) {
@@ -28,7 +28,11 @@ namespace CoronaPack {
             launch=new Map{{"gameFile",Path.GetFullPath(args[0])},{"arguments",args[1]}};
             if(args[2]!="") launch["mod"]=args[2];
             if(args[3]!="") launch["replay"]=args[3];
-            config=Contract.Validate("runtime",Json.Read(Paths.Under(runtime,"runtime.json")));
+            Map raw=Json.Read(Paths.Under(runtime,"runtime.json"));
+            int version=Contract.SchemaVersion(raw);
+            Json.Check(version==1 || version==2,"不支持的运行清单版本");
+            config=Contract.Validate("runtime",raw,version);
+            locations=version==2?config.Child("locations"):new Map();
             var previous=new HashSet<string>();
             foreach(var item in config.Rows("early").Concat(config.Rows("late"))) {
                 Json.Check(item.Strings("requires").All(previous.Contains),"运行依赖顺序无效 "+item.Text("id"));
@@ -38,7 +42,7 @@ namespace CoronaPack {
         }
         void Invoke(Map entry,Plugin p,string phase) {
             bool exiting=phase=="onExit";
-            var c=p.Context(config.Text("profileId"),entry.Child("settings"),root,exiting?"onExit":"enable");
+            var c=p.Context(config.Text("profileId"),entry.Child("settings"),root,exiting?"onExit":"enable",locations);
             c["sessionId"]=session;
             if(pid!=0) c["gamePid"]=pid;
             if(exiting) c["reason"]=pid==0?"startup_aborted":"game_exited";

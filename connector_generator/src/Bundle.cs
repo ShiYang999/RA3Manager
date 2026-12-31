@@ -17,8 +17,9 @@ namespace ConnectorGenerator {
         public static string[] Export(string folder) {
             var resources=Assembly.GetManifestResourceNames().Where(n=>n.StartsWith("kit/",StringComparison.Ordinal)).ToArray();
             var files=resources.Select(n=>n.Substring(4)).ToArray();
-            if(!files.Contains("CONNECTOR_V1.md") || !files.Contains("verify.py") ||
-               files.Count(n=>n.EndsWith(".schema.json"))!=4)throw new InvalidDataException("内嵌规范不完整，请重新构建。");
+            if(!files.Contains("CONNECTOR_V1.md") || !files.Contains("CONNECTOR_V2.md") ||
+               !files.Contains("contracts/v2/README.md") || !files.Contains("verify.py") ||
+               files.Count(n=>n.EndsWith(".schema.json"))!=8)throw new InvalidDataException("内嵌规范不完整，请重新构建。");
             foreach(string file in files) {
                 var path=Path.Combine(folder,file.Replace('/','\\'));
                 Directory.CreateDirectory(Path.GetDirectoryName(path));

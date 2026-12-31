@@ -135,13 +135,24 @@ namespace CoronaPack {
     // Only the keywords present in the four embedded contracts are supported.
     internal static class Contract {
         static readonly Dictionary<string,Map> schemas=new Dictionary<string,Map>();
-        public static Map Validate(string name,Map value) {
+        public static int SchemaVersion(Map doc) {
+            object value;
+            if(!doc.TryGetValue("schemaVersion",out value)) return 1;
+            if(value is int || value is long) {
+                long version=Convert.ToInt64(value,CultureInfo.InvariantCulture);
+                if(version==1 || version==2) return (int)version;
+            }
+            return 0;
+        }
+        public static Map Validate(string name,Map value,int version=1) {
+            Json.Check(version==1 || version==2,"不支持的协议版本");
+            string resource=name+(version==1?"":".v2")+".schema.json";
             Map schema;
             lock(schemas) {
-                if(!schemas.TryGetValue(name,out schema)) {
-                    using(var stream=typeof(Contract).Assembly.GetManifestResourceStream(name+".schema.json"))
+                if(!schemas.TryGetValue(resource,out schema)) {
+                    using(var stream=typeof(Contract).Assembly.GetManifestResourceStream(resource))
                     using(var reader=new StreamReader(stream,Json.Utf8))
-                        schemas.Add(name,schema=Json.Parse(reader.ReadToEnd()));
+                        schemas.Add(resource,schema=Json.Parse(reader.ReadToEnd()));
                 }
             }
             string error=Error(schema,schema,value,name);

@@ -12,6 +12,7 @@ $zip = Get-ChildItem -LiteralPath (Join-Path $TestRoot 'Reports') -Filter '*.zip
 Push-Location -LiteralPath $kit
 try {
     & .\contracts\v1\Test-Contracts.ps1
+    & .\contracts\v2\Test-Contracts.ps1
     $examples = Join-Path $kit 'contracts\v1\examples'
     $package = Join-Path $dir 'package'
     $stage = Join-Path $dir 'stage'

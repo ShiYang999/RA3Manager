@@ -20,8 +20,9 @@ try {
     $common=@('code\platform\Json.cs','code\platform\Plugin.cs','code\platform\Calls.cs')
     foreach($kind in 'context','plugin','runtime','status') {
         $common+="/resource:contracts\v1\$kind.schema.json,$kind.schema.json"
+        $common+="/resource:contracts\v2\$kind.schema.json,$kind.v2.schema.json"
     }
-    $model=$common+@('code\Engine.cs','code\platform\Profiles.cs','code\platform\Catalog.cs',
+    $model=$common+@('code\Engine.cs','code\platform\Profiles.cs','code\platform\Locations.cs','code\platform\Catalog.cs',
         'code\platform\Transaction.cs','code\platform\Deployment.cs')
     Build-Program ConnectorRunner ($common+'code\platform\Runner.cs')
     Build-Program ExecutorHost ($common+'code\platform\ExecutorHost.cs')

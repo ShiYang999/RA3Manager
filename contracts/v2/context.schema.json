@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RA3Manager v2 · 单次调用上下文",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$",
+      "maxLength": 64,
+      "not": {"pattern": "[\\r\\n]"}
+    },
+    "locationId": {
+      "allOf": [
+        {"$ref": "#/$defs/id"},
+        {"not": {"const": "game"}}
+      ]
+    },
+    "token": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}$", "not": {"pattern": "[\\r\\n]"}},
+    "absolutePath": {
+      "type": "string",
+      "pattern": "^[A-Za-z]:[\\\\/][^\\u0000-\\u001f]+$",
+      "not": {"pattern": "[\\r\\n]"}
+    },
+    "locations": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/locationId"},
+      "additionalProperties": {"$ref": "#/$defs/absolutePath"}
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "callId",
+    "profileId",
+    "pluginId",
+    "pluginVersion",
+    "pluginDir",
+    "gameDir",
+    "settings",
+    "operation",
+    "locations"
+  ],
+  "properties": {
+    "schemaVersion": {"const": 2},
+    "callId": {"$ref": "#/$defs/token"},
+    "profileId": {"$ref": "#/$defs/token"},
+    "pluginId": {"$ref": "#/$defs/id"},
+    "pluginVersion": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+      "maxLength": 32,
+      "not": {"pattern": "[\\r\\n]"}
+    },
+    "pluginDir": {"$ref": "#/$defs/absolutePath"},
+    "gameDir": {"$ref": "#/$defs/absolutePath"},
+    "settings": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"type": ["boolean", "integer", "string"]}
+    },
+    "locations": {"$ref": "#/$defs/locations"},
+    "operation": {"enum": ["enable", "action", "disable", "status", "onExit"]},
+    "stage": {"enum": ["static", "early", "late"]},
+    "stagingDir": {"$ref": "#/$defs/absolutePath"},
+    "actionId": {"$ref": "#/$defs/id"},
+    "sessionId": {"$ref": "#/$defs/token"},
+    "gamePid": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "launch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gameFile", "arguments"],
+      "properties": {
+        "gameFile": {"$ref": "#/$defs/absolutePath"},
+        "arguments": {"type": "string"},
+        "mod": {"type": "string"},
+        "replay": {"type": "string"}
+      }
+    },
+    "reason": {"enum": ["game_exited", "startup_aborted"]}
+  },
+  "allOf": [
+    {
+      "if": {"required": ["operation"], "properties": {"operation": {"const": "enable"}}},
+      "then": {"required": ["stage"]},
+      "else": {"not": {"required": ["stage"]}}
+    },
+    {
+      "if": {"required": ["operation"], "properties": {"operation": {"const": "action"}}},
+      "then": {"required": ["actionId"]},
+      "else": {"not": {"required": ["actionId"]}}
+    },
+    {
+      "if": {"required": ["operation"], "properties": {"operation": {"const": "onExit"}}},
+      "then": {"required": ["reason", "sessionId"]},
+      "else": {"not": {"required": ["reason"]}}
+    },
+    {
+      "if": {"required": ["stage"], "properties": {"stage": {"const": "static"}}},
+      "then": {"required": ["stagingDir"]},
+      "else": {"not": {"required": ["stagingDir"]}}
+    },
+    {
+      "if": {"required": ["stage"], "properties": {"stage": {"enum": ["early", "late"]}}},
+      "then": {"required": ["sessionId", "launch"]},
+      "else": {"not": {"required": ["launch"]}}
+    },
+    {
+      "if": {
+        "anyOf": [
+          {"required": ["stage"], "properties": {"stage": {"const": "static"}}},
+          {"required": ["operation"], "properties": {"operation": {"const": "disable"}}}
+        ]
+      },
+      "then": {"not": {"required": ["sessionId"]}}
+    },
+    {
+      "if": {
+        "anyOf": [
+          {"required": ["stage"], "properties": {"stage": {"const": "late"}}},
+          {"required": ["reason"], "properties": {"reason": {"const": "game_exited"}}}
+        ]
+      },
+      "then": {"required": ["gamePid"]}
+    },
+    {
+      "if": {
+        "anyOf": [
+          {"required": ["stage"], "properties": {"stage": {"enum": ["static", "early"]}}},
+          {"required": ["reason"], "properties": {"reason": {"const": "startup_aborted"}}},
+          {"required": ["operation"], "properties": {"operation": {"const": "disable"}}}
+        ]
+      },
+      "then": {"not": {"required": ["gamePid"]}}
+    }
+  ]
+}

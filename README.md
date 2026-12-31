@@ -2,10 +2,11 @@ EA has not endorsed and does not support this product.
 
 # RA3Manager · 3.0 预览版
 
-面向 Windows 版《红色警戒 3》1.12。管理器读取插件清单、编辑档位并在“应用配置”时提交部署。启用启动任务的档位使用配套的 RA3Bar Executor。纯静态插件不更换启动器。
+面向 Windows 版《红色警戒 3》1.12。管理器读取插件清单、编辑档位并在“应用配置”时提交部署。启用启动任务的档位使用配套的 RA3Bar Executor。纯静态插件不更换启动器。需要写入游戏目录之外的插件使用 Connector v2 的外部位置，由用户在管理器中选择并绑定目录；Manager 管理声明文件的备份、冲突和还原。
 
 - [使用与旧版迁移](Getting-started.md)
 - [插件清单、运行清单和 Connector v1 接口](contracts/v1/README.md)
+- [Connector v2 · 外部部署位置](contracts/v2/README.md)
 - [内置适配器](packages)与[可运行的 B1、B2 示例](samples)
 
 ## 构建
@@ -27,7 +28,9 @@ $build = @{
 
 ## 验证
 
-用 PowerShell 7.4 或以上运行 `./Test.ps1`，覆盖协议、脚本调用、档位和部署事务。带上上述参数运行 `./Test.ps1 @build`，额外测试动态控件、旧版整合、资源对照及 C++ 启动握手。可增加 `-LauncherSmoke`，让实际编译的图形启动器打开模拟游戏，可能短暂显示启动画面。每次运行都在临时目录创建测试副本，保留测试产物用于排查。未验证真实游戏内的载入效果、实际联机同步和第三方启动器兼容性。
+用 PowerShell 7.4 或以上运行 `./Test.ps1`，覆盖 v1/v2 协议、脚本调用、档位和部署事务，并编译 Connector Generator、运行其非界面冒烟测试。带上上述参数运行 `./Test.ps1 @build`，额外测试动态控件、旧版整合、资源对照、外部目录及 C++ 启动握手。可增加 `-LauncherSmoke`，让实际编译的图形启动器打开模拟游戏，可能短暂显示启动画面。测试副本在临时目录创建并保留用于排查；Connector Generator 的构建输出位于 `connector_generator`。未验证真实游戏内的载入效果、实际联机同步和第三方启动器兼容性。
+
+Connector Generator 的源码和独立测试在 [connector_generator](connector_generator/)；`Test.ps1` 会编译它并运行 [tests/Run.ps1](connector_generator/tests/Run.ps1) 的 `-NoUi` 非界面冒烟测试。界面测试需手动不带 `-NoUi` 运行。它生成的报告包内附 v1 和 v2 两份契约及对应校验工具。
 
 ## 代码入口
 
@@ -36,21 +39,25 @@ $build = @{
 | [Manager.cs](code/Manager.cs)、[Controls.cs](code/Controls.cs) | WinForms 界面、按清单生成控件、手动按钮 |
 | [Profiles.cs](code/platform/Profiles.cs)、[Catalog.cs](code/platform/Catalog.cs) | 导入旧 INI、档位读写、扫描、依赖排序和冲突检测 |
 | [Deployment.cs](code/platform/Deployment.cs)、[Transaction.cs](code/platform/Transaction.cs) | 独立暂存、快照、初始备份、校验与恢复 |
+| [Locations.cs](code/platform/Locations.cs) | 位置声明合并、本机绑定、标记与路径校验 |
 | [Runner.cs](code/platform/Runner.cs)、[Calls.cs](code/platform/Calls.cs) | 单次调用的进程、超时、结果和日志 |
 | [ExecutorHost.cs](code/platform/ExecutorHost.cs) | 每局 B1、B2、运行依赖和逆序清理 |
-| [Plugin.cs](code/platform/Plugin.cs)、[Json.cs](code/platform/Json.cs) | 清单语义、路径校验和嵌入的四份 Schema |
+| [Plugin.cs](code/platform/Plugin.cs)、[Json.cs](code/platform/Json.cs) | 清单语义、路径校验和嵌入的 v1/v2 共八份 Schema |
 | [PackAdapter.cs](code/platform/PackAdapter.cs)、[Engine.cs](code/Engine.cs) | 复用原有资源校验、生成算法和九文件备份读取 |
+| [connector_generator](connector_generator/) | 插件行为观察、报告生成和 v1/v2 交接材料 |
 | [local13](local13/) | 单机辅助与加载器源码 |
 
 ## 运行与恢复
 
 Manager 将首次备份和已应用记录保存在 `Backup/<安装目录标识>/Platform`。备份按内容摘要保存。首次接管旧目录时读取原九文件清单，保留原清单及文件。应用前先检查目标冲突并生成暂存文件。原始快照、运行包和新状态均参加事务。提交中断时保留 Pending.json。恢复时如发现既不同于提交前又不同于提交后的内容，将停止并保留现场。
 
+插件声明的外部位置由用户在管理器中选择，绑定按游戏安装环境保存在 `Config/Locations.v1.json`，不随档位导出。外部目标只管理 `claims` 中声明的文件；路径变化、缺失标记或不可用目录会阻止应用。B 类运行任务的路径在应用时写入 `runtime.json`，Executor 在管理器关闭后仍使用该绑定；运行期对外部目录的动态写入不在事务内。v1 插件继续有效，外部目录需要协议 v2。
+
 一次启动对应一个 ExecutorHost。启动器确认最终参数后才建立会话，在收到 READY 之前不会创建游戏。创建后将 PID 发送给 Host，同时继续原窗口调整。游戏退出时通知 Host 完成清理。Manager 可以在另一目录或已关闭。执行脚本前应确认来源可信。当前版本不提供脚本沙箱、签名验证或联网商店。
 
 ## 本地资源清单
 
-下列路径相对于管理器 EXE。完整功能依赖与源码匹配的资源。已安装 2.2.0 的开发者可以在本地复制自己的 Plugins 目录用于测试。
+下表是旧版 `Plugins` 目录（`-LegacyPlugins` 的输入）中需要的资源。完整功能依赖与源码匹配的文件；3.0 发布包会按插件清单把它们装入对应插件包。
 
 | 路径 | 所需文件 |
 |---|---|

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 2,
+  "callId": "call-1",
+  "profileId": "profile-1",
+  "pluginId": "corona-example",
+  "pluginVersion": "1.0.0",
+  "pluginDir": "C:\\Manager\\Plugins\\corona-example",
+  "gameDir": "C:\\Games\\Red Alert 3",
+  "locations": {
+    "corona": "D:\\Corona",
+    "corona-log": "D:\\Corona\\corona.log"
+  },
+  "settings": {},
+  "operation": "enable",
+  "stage": "static",
+  "stagingDir": "C:\\Manager\\Transactions\\apply-42\\corona-example"
+}

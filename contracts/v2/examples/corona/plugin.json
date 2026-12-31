@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 2,
+  "id": "corona-example",
+  "name": "日冕目录部署示例",
+  "version": "1.0.0",
+  "lifecycle": {"static": true, "runtime": "late", "onExit": true},
+  "connector": {"command": ["connector.cmd"], "timeoutMs": 30000},
+  "locations": [
+    {
+      "id": "corona",
+      "label": "日冕启动器目录",
+      "role": "target",
+      "kind": "directory",
+      "markers": ["CoronaLauncher.exe"]
+    },
+    {
+      "id": "corona-log",
+      "label": "启动器日志文件",
+      "role": "reference",
+      "kind": "file"
+    }
+  ],
+  "resources": ["payload/EnhancerCorona.dll"],
+  "claims": [
+    {"target": "tools/EnhancerCorona.dll", "location": "corona"}
+  ]
+}

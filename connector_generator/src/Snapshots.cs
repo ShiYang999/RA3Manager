@@ -153,7 +153,7 @@ namespace ConnectorGenerator {
                 } else if(a.Bytes!=b.Bytes||a.WriteUtc!=b.WriteUtc)kind="元数据变化";
                 else continue;
                 var row=new Change{Path=path,Kind=kind,Before=a,After=b,Sources=new string[0],IniKeys=new string[0]};
-                if(b!=null && b.Sha256!=null && path.StartsWith("游戏/"))row.Sources=sources[b.Sha256].Take(20).ToArray();
+                if(b!=null && b.Sha256!=null)row.Sources=sources[b.Sha256].Take(20).ToArray();
                 if(kind!="未核实" && (a==null||a.Keys!=null) && (b==null||b.Keys!=null))
                     row.IniKeys=DiffKeys(a==null?null:a.Keys,b==null?null:b.Keys);
                 point.Changes.Add(row);

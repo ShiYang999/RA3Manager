@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 2,
+  "deploymentId": "apply-42",
+  "profileId": "profile-1",
+  "locations": {
+    "corona": "D:\\Corona",
+    "corona-log": "D:\\Corona\\corona.log"
+  },
+  "early": [],
+  "late": [
+    {"id": "corona-example", "version": "1.0.0", "settings": {}, "requires": []}
+  ]
+}

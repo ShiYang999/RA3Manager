@@ -1,5 +1,14 @@
 # 更新记录
 
+## v3.0 预览版 · 外部部署位置
+
+- 清单协议 v2：插件声明外部位置（`target` 部署目录或 `reference` 只读依赖），`claims` 支持 `location`，上下文、运行清单和生成结果携带解析后的位置。
+- Manager 增加“外部目录”绑定界面。路径按游戏安装环境保存在 `Config/Locations.v1.json`，不写入导出的档位。未绑定、标记不符或不可用会阻止应用。
+- 部署事务支持多个根：声明文件进入备份、冲突、提交、回滚和还原；路径变化时按已应用记录还原旧位置。v1 插件保持兼容。
+- A 类外部目标由 Manager 事务管理；B1/B2 运行时位置写入 `runtime.json`，游戏运行期间的动态写入不在事务内。
+- Connector Generator 报告新增外部根目录、候选目标、所需 Connector v2 提示，并附带 v1/v2 Schema、示例和校验工具。
+- 本版仍为预览版，未在真实游戏、联机同步或真实外部启动器上实机验证。
+
 ## v2.2.0 · AI 副官
 
 - 新增 [YURI-PR1ME 的 RA3 副官](https://github.com/YURI-PR1ME/ra3-semiautomatic-plugin)及控制台，可托管部队和生产建筑。

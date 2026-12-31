@@ -48,6 +48,14 @@ class PlatformTests {
         File.WriteAllText(Path.Combine(dir,"connector.cmd"),"@echo off\r\n"+body+"\r\nexit /b 0\r\n");
     }
     static Plan Make(params string[] ids) {return new Plan(new Catalog(plugins),ProfileOf(ids),game);}
+    static Map LocationMap(string id,string role,string kind,params string[] markers) {
+        var location=new Map{{"id",id},{"label",id},{"role",role},{"kind",kind}};
+        if(markers.Length>0) location["markers"]=markers;
+        return location;
+    }
+    static Map MakeWith(Map bindings,params string[] ids) {
+        return new Plan(new Catalog(plugins),ProfileOf(ids),game,bindings);
+    }
     static void Checks() {
         plugins=Path.Combine(root,"catalog");
         var a=Manifest("a","none",false,"Data/item.txt");
@@ -130,6 +138,71 @@ class PlatformTests {
         var reopened=new Transaction(new Engine(game));
         reopened.Recover();
         Assert(!reopened.Pending && !File.Exists(Path.Combine(data,"item.txt")),"restart and recover journal");
+    }
+    static void External() {
+        NewGame();
+        plugins=Path.Combine(root,"external-catalog");
+        string extra=Path.Combine(root,"extra-a"),extraB=Path.Combine(root,"extra-b");
+        Directory.CreateDirectory(Path.Combine(extra,"sub"));
+        Directory.CreateDirectory(Path.Combine(extraB,"sub"));
+        File.WriteAllText(Path.Combine(extra,"marker.txt"),"marker");
+        File.WriteAllText(Path.Combine(extraB,"marker.txt"),"marker");
+        var direct=Manifest("ext","none",false,"sub/item.txt");
+        direct["schemaVersion"]=2;
+        direct["locations"]=new[]{LocationMap("extra","target","directory","marker.txt")};
+        ((Map)((object[])direct["claims"])[0])["location"]="extra";
+        Package(direct,ok);
+        var alias=Manifest("gamealias","none",false,"Data/alias.txt");
+        alias["schemaVersion"]=2;
+        alias["locations"]=new[]{LocationMap("alias","target","directory","RA3.exe")};
+        ((Map)((object[])alias["claims"])[0])["location"]="alias";
+        Package(alias,ok);
+        var runtime=Manifest("ext-b","late",false);
+        runtime["schemaVersion"]=2;
+        runtime["locations"]=new[]{LocationMap("shared","reference","directory")};
+        Package(runtime,ok);
+        var overlap=Manifest("overlap","late",false);
+        overlap["schemaVersion"]=2;
+        overlap["locations"]=new[]{LocationMap("a","target","directory"),LocationMap("b","target","directory")};
+        Package(overlap,ok);
+
+        var bindings=new Map{{"extra",extra}};
+        Reject(()=>MakeWith(new Map(),"ext"),"缺少外部位置绑定");
+        File.Delete(Path.Combine(extra,"marker.txt"));
+        Reject(()=>MakeWith(bindings,"ext"),"位置缺少标记");
+        File.WriteAllText(Path.Combine(extra,"marker.txt"),"marker");
+        Reject(()=>MakeWith(new Map{{"a",extra},{"b",Path.Combine(extra,"sub")}},"overlap"),"外部目标位置重叠");
+
+        deploy.Apply(MakeWith(bindings,"ext"));
+        Assert(File.ReadAllText(Path.Combine(extra,"sub","item.txt"))=="ext","external target deployed");
+        Assert(Paths.Windows.Equals(deploy.Tx.Applied.Child("roots").Text("extra"),extra),"external root recorded");
+        Assert(deploy.Tx.Applied.Child("files").ContainsKey("root/"+LocationPath.Key(extra)+"/sub/item.txt"),
+            "external file key");
+
+        deploy.Apply(MakeWith(new Map{{"extra",extraB}},"ext"));
+        Assert(!File.Exists(Path.Combine(extra,"sub","item.txt")) &&
+            File.ReadAllText(Path.Combine(extraB,"sub","item.txt"))=="ext","external root change restores old target");
+        deploy.Apply(null);
+        Assert(!File.Exists(Path.Combine(extraB,"sub","item.txt")) && Directory.Exists(extra),"external restore");
+
+        deploy.Apply(MakeWith(new Map{{"alias",game}},"gamealias"));
+        Assert(File.ReadAllText(Path.Combine(data,"alias.txt"))=="gamealias" &&
+            deploy.Tx.Applied.Child("files").ContainsKey("game/Data/alias.txt"),
+            "location bound to game uses game file keys");
+        deploy.Apply(null);
+
+        var runtimePlan=MakeWith(new Map{{"shared",extra}},"ext-b");
+        Map deployed=runtimePlan.Runtime("deploy-test");
+        Assert(deployed.Number("schemaVersion")==2 &&
+            Paths.Windows.Equals(deployed.Child("locations").Text("shared"),extra),"v2 runtime locations");
+        var context=new Plugin(Path.Combine(plugins,"ext-b")).Context("profile",new Map(),game,"enable",
+            new Map{{"shared",extra}});
+        Assert(context.Number("schemaVersion")==2 &&
+            Paths.Windows.Equals(context.Child("locations").Text("shared"),extra),"v2 context locations");
+        var store=new LocationStore(Path.GetFileName(deploy.Tx.Legacy.root));
+        store.Set("persist",extra);
+        var reloaded=new LocationStore(Path.GetFileName(deploy.Tx.Legacy.root));
+        Assert(Paths.Windows.Equals(reloaded.Get("persist"),extra),"location binding persistence");
     }
     static string Launch(bool expected,string exe) {
         var logs=Path.Combine(game,"RA3Runtime","Logs");
@@ -220,6 +293,7 @@ class PlatformTests {
             Json.Check(!Directory.Exists(Engine.Config) && !Directory.Exists(Home("Backup")),"Use a clean test directory");
             NewGame();
             Checks();
+            External();
             if(File.Exists(Home("SessionProbe.exe"))) Runtime();
             if(args.Length>0) Bundled(args[0]);
             Console.WriteLine("PASS "+count+" checks");

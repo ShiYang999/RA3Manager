@@ -9,7 +9,7 @@ namespace CoronaPack {
             return new Map{{"success",code==0},{"code",code},{"message",message.Length>2048?message.Substring(0,2047):message}};
         }
         public static Map Run(string runner,string logs,Plugin plugin,Map context,Action started=null) {
-            Contract.Validate("context",context);
+            Contract.Validate("context",context,plugin.ProtocolVersion);
             plugin.CheckRequest(context);
             string folder=Paths.Under(logs,context.Text("callId"));
             Json.Check(!Directory.Exists(folder),"重复调用 ID");
@@ -25,7 +25,7 @@ namespace CoronaPack {
                         child.Kill();
                         throw new IOException(plugin.Id+" Runner 超时");
                     }
-                    var result=Contract.Validate("status",Json.Read(output));
+                    var result=Contract.Validate("status",Json.Read(output),plugin.ProtocolVersion);
                     Json.Check(child.ExitCode==(result.Flag("success")?0:1),"Runner 退出码与结果不一致");
                     return result;
                 }

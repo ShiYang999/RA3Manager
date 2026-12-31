@@ -15,9 +15,13 @@ Config/
 Backup/
 Logs/
 Temp/
+Transactions/
+Reports/
 bin/
 obj/
 .vs/
 .vscode/
 Thumbs.db
 .DS_Store
+__pycache__/
+*.pyc

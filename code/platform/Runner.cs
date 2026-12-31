@@ -24,7 +24,9 @@ namespace CoronaPack {
             thread.IsBackground=true; thread.Start(); return thread;
         }
         static Map Execute(Map c,string dir) {
-            Contract.Validate("context",c);
+            int version=Contract.SchemaVersion(c);
+            Json.Check(version==1 || version==2,"不支持的上下文协议版本");
+            Contract.Validate("context",c,version);
             var p=new Plugin(c.Text("pluginDir"));
             p.CheckRequest(c);
             string op=c.Text("operation"),phase=c.Text("stage");
@@ -60,14 +62,14 @@ namespace CoronaPack {
             }
             if(!File.Exists(status)) return Calls.Status(5,"缺少 status.json");
             try {
-                Map r=Contract.Validate("status",Json.Read(status));
+                Map r=Contract.Validate("status",Json.Read(status),p.ProtocolVersion);
                 Json.Check(r.Flag("success")||r.Number("code")>=1000,"插件错误码必须从 1000 起");
                 Json.Check(r.ContainsKey("files")==(phase=="static" && r.Flag("success")),"返回文件清单与调用不符");
                 if(r.ContainsKey("files")) {
-                    var targets=new HashSet<string>(p.Claims.Select(x=>x.Text("target")),Paths.Windows);
+                    var targets=new HashSet<string>(p.Claims.Select(x=>Plugin.RequestFileKey(x.Text("location","game"),x.Text("target"))),Paths.Windows);
                     foreach(var f in r.Rows("files")) {
                         Paths.Under(c.Text("stagingDir"),f.Text("source"));
-                        Json.Check(targets.Remove(f.Text("target")),"重复或未声明的目标");
+                        Json.Check(targets.Remove(Plugin.RequestFileKey(f.Text("location","game"),f.Text("target"))),"重复或未声明的目标");
                     }
                     Json.Check(targets.Count==0,"暂存文件清单不完整");
                 }

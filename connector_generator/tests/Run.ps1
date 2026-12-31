@@ -1,4 +1,4 @@
-param([string]$MinGW='')
+param([string]$MinGW='',[switch]$NoUi)
 $ErrorActionPreference='Stop'
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $oldPath=$env:Path
@@ -22,10 +22,12 @@ try {
     if($LASTEXITCODE){throw 'test build'}
     & "$tmp\Smoke.exe"
     if($LASTEXITCODE){throw 'test failed'}
-    if(!(Test-Path -LiteralPath .\connector_generator.exe)){throw 'Run build.cmd first'}
-    Copy-Item -LiteralPath .\connector_generator.exe -Destination $tmp
-    & $csc /nologo /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll "/out:$tmp\UiFlow.exe" tests\UiFlow.cs
-    if($LASTEXITCODE){throw 'UI test build'}
-    & "$tmp\UiFlow.exe"
-    if($LASTEXITCODE){throw 'UI test failed'}
+    if(!$NoUi) {
+        if(!(Test-Path -LiteralPath .\connector_generator.exe)){throw 'Run build.cmd first'}
+        Copy-Item -LiteralPath .\connector_generator.exe -Destination $tmp
+        & $csc /nologo /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll "/out:$tmp\UiFlow.exe" tests\UiFlow.cs
+        if($LASTEXITCODE){throw 'UI test build'}
+        & "$tmp\UiFlow.exe"
+        if($LASTEXITCODE){throw 'UI test failed'}
+    }
 } finally {$env:Path=$oldPath;Pop-Location}

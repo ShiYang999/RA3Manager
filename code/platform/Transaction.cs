@@ -11,6 +11,7 @@ namespace CoronaPack {
         public readonly Engine Legacy;
         public readonly string Game,Store;
         readonly string journal;
+        readonly Dictionary<string,string> bindings=new Dictionary<string,string>(StringComparer.Ordinal);
         const string State="state/Applied.json",Original="state/Original.json";
         public bool Pending { get { return File.Exists(journal) || Legacy.Recovering; } }
         public bool HasBackup { get { return File.Exists(PathFor(Original)) || Directory.Exists(Legacy.first); } }
@@ -27,10 +28,41 @@ namespace CoronaPack {
         public string PathFor(string key) {
             if(key==State||key==Original) return Paths.Under(Store,key.Substring(6));
             if(key.StartsWith("local/",StringComparison.Ordinal)) return Paths.Under(Store,"Active/"+key.Substring(6));
+            if(key.StartsWith("root/",StringComparison.Ordinal)) {
+                int slash=key.IndexOf('/',5);
+                Json.Check(slash>5 && slash<key.Length-1,"无效事务路径");
+                string binding=key.Substring(5,slash-5);
+                Json.Check(Regex.IsMatch(binding,@"\A[0-9a-f]{24}\z"),"无效事务路径");
+                string root;
+                Json.Check(bindings.TryGetValue(binding,out root),"外部位置未绑定 "+binding);
+                Json.Check(Directory.Exists(root),"外部位置不存在 "+root);
+                string externalPath=Paths.Under(root,key.Substring(slash+1));
+                Json.Check(!Paths.Contains(Engine.Home,externalPath),"外部目标与管理器目录重叠 "+externalPath);
+                return externalPath;
+            }
             Json.Check(key.StartsWith("game/",StringComparison.Ordinal),"无效事务路径");
             string full=Paths.Under(Game,key.Substring(5));
-            Json.Check(!full.StartsWith(Engine.Home,StringComparison.OrdinalIgnoreCase),"游戏目标与管理器目录重叠 "+full);
+            Json.Check(!Paths.Contains(Engine.Home,full),"游戏目标与管理器目录重叠 "+full);
             return full;
+        }
+        public void SetLocations(params Map[] locations) {
+            bindings.Clear();
+            foreach(var map in locations) AddLocations(map);
+        }
+        public void AddLocations(Map locations) {
+            if(locations==null) return;
+            foreach(var pair in locations) {
+                Json.Check(pair.Value is string,"位置绑定值无效 "+pair.Key);
+                string path=LocationPath.Normalize((string)pair.Value);
+                string key=LocationPath.Key(path),existing;
+                if(bindings.TryGetValue(key,out existing)) Json.Check(Paths.Windows.Equals(existing,path),"位置绑定摘要冲突");
+                else bindings.Add(key,path);
+            }
+        }
+        public Map BindingMap() {
+            var result=new Map();
+            foreach(var pair in bindings) result[pair.Key]=pair.Value;
+            return result;
         }
         string Blob(string hash) {
             Json.Check(Regex.IsMatch(hash,@"\A[0-9a-f]{64}\z"),"备份摘要损坏");
@@ -79,6 +111,9 @@ namespace CoronaPack {
             Engine.Initial(new[]{Engine.Read(Paths.Under(Game,"Data/"+Engine.Game))});
             var prior=Applied;
             var known=prior.Child("files");
+            SetLocations(prior.Child("roots"));
+            AddLocations(next.Child("roots"));
+            if(!next.ContainsKey("roots")) next["roots"]=new Map();
             var first=new Map();
             if(prior.Count==0) {
                 Json.Check(!File.Exists(PathFor(Original)),"已应用记录丢失，请检查备份");
@@ -127,7 +162,7 @@ namespace CoronaPack {
             }
             Idle();
             foreach(var key in keys) Json.Check(Digest(PathFor(key))==before.Text(key),"备份期间文件变化 "+key);
-            Json.Save(journal,new Map{{"before",before},{"after",after}},true);
+            Json.Save(journal,new Map{{"before",before},{"after",after},{"bindings",BindingMap()}},true);
             try {
                 int step=0;
                 foreach(var key in keys) {
@@ -150,6 +185,7 @@ namespace CoronaPack {
             if(!File.Exists(journal)) { Legacy.Recover(); return; }
             var doc=Json.Read(journal);
             var before=doc.Child("before"); var after=doc.Child("after");
+            SetLocations(doc.Child("bindings"));
             Json.Check(before.ContainsKey(State) && before.ContainsKey(Original) && before.Count==after.Count,"事务记录不完整");
             foreach(var key in before.Keys) {
                 string current=Digest(PathFor(key));

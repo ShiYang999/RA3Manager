@@ -23,6 +23,7 @@ namespace CoronaPack {
         readonly string location=Path.Combine(Engine.Config,"Game.v1.json");
         Profiles book;
         Deployment game;
+        LocationStore locations;
         Catalog catalog;
         Map applied=new Map();
         string selected;
@@ -31,7 +32,7 @@ namespace CoronaPack {
         Panel list,details;
         Label path,status,summary,count;
         ChoiceBox profiles;
-        Button apply,restore;
+        Button apply,restore,locationButton;
         Map Current { get { return book.Current; } }
         int S(int n) {return (int)Math.Round(n*scale);}
         Font Face(int n,bool bold=false) {
@@ -90,6 +91,7 @@ namespace CoronaPack {
             ClientSize=new Size(S(1000),S(720));
             var banner=Area(0,0,1000,80);
             banner.Paint+=Banner;
+            locationButton=ButtonAt(banner,"外部目录",600,22,122,36,delegate {EditLocations();});
             ButtonAt(banner,"插件目录",734,22,106,36,delegate {OpenFolder(Engine.Plugins);});
             ButtonAt(banner,"刷新插件",852,22,122,36,delegate {Reload();status.Text="已刷新插件目录，未执行任何脚本。";});
             LabelAt(this,"游戏目录",26,94,85,34,Gray,14,true);
@@ -179,9 +181,123 @@ namespace CoronaPack {
             var engine=new Engine(dir);
             engine.Confirm=message=>(bool)Invoke(new Func<bool>(()=>Confirm(message)));
             var next=new Deployment(engine);
-            game=next;
+            var nextLocations=new LocationStore(Path.GetFileName(engine.root));
+            game=next; locations=nextLocations;
             path.Text=game.Tx.Game;
             tips.SetToolTip(path,path.Text);
+        }
+        List<LocationRequirement> Requirements() {
+            var set=catalog.Closure(Current.Strings("enabled"),false);
+            var enabled=new List<Plugin>();
+            foreach(string id in set) {
+                Plugin plugin;
+                if(catalog.All.TryGetValue(id,out plugin)) enabled.Add(plugin);
+            }
+            return LocationRequirements.Collect(enabled);
+        }
+        void UpdateLocationButton() {
+            if(locationButton==null) return;
+            List<LocationRequirement> requirements=null;
+            try { requirements=Requirements(); }
+            catch(Exception) {
+                locationButton.Text="外部目录 (!)";
+                tips.SetToolTip(locationButton,"外部位置声明冲突，请刷新插件并检查清单");
+                return;
+            }
+            int outstanding=0;
+            foreach(var requirement in requirements) {
+                string value=locations==null?"":locations.Get(requirement.Id);
+                if(String.IsNullOrEmpty(value)) { outstanding++; continue; }
+                try { requirement.ValidateBinding(value); }
+                catch(Exception) { outstanding++; }
+            }
+            locationButton.Text=outstanding==0?"外部目录":"外部目录 ("+outstanding+")";
+            tips.SetToolTip(locationButton,outstanding==0?"绑定插件声明的外部目录":"有 "+outstanding+" 个外部目录未绑定或校验失败");
+        }
+        void EditLocations() {
+            if(game==null) throw new IOException("请先选择游戏目录。");
+            var requirements=Requirements();
+            if(requirements.Count==0) {
+                MessageBox.Show(this,"当前档位没有插件声明外部目录。","外部目录",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                return;
+            }
+            using(var dialog=new Form{Text="外部目录",BackColor=Bg,ForeColor=White,StartPosition=FormStartPosition.CenterParent,
+                    ShowInTaskbar=false,MinimizeBox=false,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog,
+                    AutoScaleMode=AutoScaleMode.None,ClientSize=new Size(S(720),S(520))}) {
+                LabelAt(dialog,"外部目录",22,12,300,32,White,18,true);
+                LabelAt(dialog,"路径只对本机游戏目录生效，不写入导出档位。插件只拥有 claims 中声明的文件。",22,48,660,26,Gray,13);
+                var rows=Add(dialog,new Panel{AutoScroll=true,BackColor=Card},18,84,684,356);
+                var close=ButtonAt(dialog,"关闭",590,456,112,40,delegate {dialog.DialogResult=DialogResult.Cancel;});
+                close.DialogResult=DialogResult.Cancel; dialog.CancelButton=close;
+                Action render=null;
+                render=delegate {
+                    ResetPanel(rows);
+                    int rowY=0;
+                    foreach(var item in requirements) {
+                        var requirement=item;
+                        string current=locations.Get(requirement.Id);
+                        string problem=null;
+                        if(String.IsNullOrEmpty(current)) problem="未绑定";
+                        else {
+                            try { requirement.ValidateBinding(current); }
+                            catch(Exception e) { problem=e.Message; }
+                            if(problem==null) problem="已就绪";
+                        }
+                        var row=Add(rows,new Panel{BackColor=Card},0,rowY,660,104);
+                        var title=LabelAt(row,requirement.Label+"  ·  "+requirement.Id,16,10,400,28,White,15,true);
+                        string detail=(requirement.Target&&requirement.Reference?"target + reference":requirement.Target?"target":"reference")+
+                            " / "+requirement.Kind+
+                            (requirement.Markers.Count==0?"":"  ·  需包含 "+String.Join("、",requirement.Markers.ToArray()));
+                        var summary=LabelAt(row,detail,16,38,400,22,Gray,13);
+                        var input=Add(row,new TextBox{Text=current,BackColor=Bg,ForeColor=White,BorderStyle=BorderStyle.FixedSingle,
+                            AccessibleName=requirement.Label},16,64,400,27,13);
+                        LabelAt(row,problem,426,56,216,26,
+                            problem=="未绑定"?Gray:problem=="已就绪"?Green:Palette.Error,12,true);
+                        tips.SetToolTip(title,requirement.Id+"  /  插件: "+String.Join("、",requirement.Plugins.ToArray()));
+                        tips.SetToolTip(summary,detail);
+                        tips.SetToolTip(input,"可直接粘贴带盘符的绝对路径，点击“保存”生效");
+                        ButtonAt(row,"选择…",426,14,74,32,delegate {
+                            string selected=null;
+                            if(requirement.Kind=="directory") {
+                                using(var picker=new FolderBrowserDialog{Description=requirement.Label,ShowNewFolderButton=false,
+                                        SelectedPath=Directory.Exists(current)?current:""}) {
+                                    if(picker.ShowDialog(dialog)==DialogResult.OK) selected=picker.SelectedPath;
+                                }
+                            } else {
+                                using(var picker=new OpenFileDialog{Title=requirement.Label,CheckFileExists=true,Filter="所有文件|*.*",
+                                        FileName=File.Exists(current)?current:""}) {
+                                    if(picker.ShowDialog(dialog)==DialogResult.OK) selected=picker.FileName;
+                                }
+                            }
+                            if(selected==null) return;
+                            try { locations.Set(requirement.Id,selected); }
+                            catch(Exception e) { MessageBox.Show(dialog,e.Message,"外部目录",MessageBoxButtons.OK,MessageBoxIcon.Warning); return; }
+                            render();
+                        });
+                        var save=ButtonAt(row,"保存",508,14,62,32,delegate {
+                            string value=input.Text.Trim();
+                            if(value==current) return;
+                            try { locations.Set(requirement.Id,value); }
+                            catch(Exception e) { MessageBox.Show(dialog,e.Message,"外部目录",MessageBoxButtons.OK,MessageBoxIcon.Warning); return; }
+                            render();
+                        });
+                        input.KeyDown+=delegate(object sender,KeyEventArgs e) {
+                            if(e.KeyCode!=Keys.Enter) return;
+                            e.SuppressKeyPress=true;
+                            save.PerformClick();
+                        };
+                        var clear=ButtonAt(row,"清除",578,14,64,32,delegate {
+                            locations.Set(requirement.Id,"");
+                            render();
+                        });
+                        clear.Enabled=!String.IsNullOrEmpty(current);
+                        rowY+=110;
+                    }
+                };
+                render();
+                dialog.ShowDialog(this);
+            }
+            Render();
         }
         void Choose() {
             using(var dlg=new FolderBrowserDialog{Description="请选择游戏根目录或 Data 文件夹",ShowNewFolderButton=false,
@@ -247,6 +363,7 @@ namespace CoronaPack {
                 if(selected==null||!ids.Contains(selected)) selected=ids.FirstOrDefault();
                 count.Text=enabled.Count+" 项已选    /    "+catalog.All.Count+" 项可用"+
                     (catalog.Errors.Count>0?"    /    "+catalog.Errors.Count+" 项异常":"");
+                UpdateLocationButton();
                 list.SuspendLayout();
                 int scroll=-list.AutoScrollPosition.Y;
                 ResetPanel(list);
@@ -371,6 +488,18 @@ namespace CoronaPack {
                     y+=99;
                 }
             }
+            if(p!=null && p.Locations.Count>0) {
+                var parts=new List<string>();
+                foreach(var locationSpec in p.Locations) {
+                    string bound=locations==null?"":locations.Get(locationSpec.Id);
+                    parts.Add(locationSpec.Label+" ("+locationSpec.Id+", "+(locationSpec.IsTarget?"target":"reference")+"/"+locationSpec.Kind+") · "+
+                        (String.IsNullOrEmpty(bound)?"未绑定":"已绑定"));
+                }
+                string locationInfo=String.Join("；",parts.ToArray());
+                var locationLabel=LabelAt(details,locationInfo,21,y,464,27,Gray,13);
+                tips.SetToolTip(locationLabel,locationInfo);
+                y+=32;
+            }
             var frozen=applied.Rows("retained").FirstOrDefault(row=>row.Text("id")==id);
             Plugin active=null;
             if(frozen!=null && game!=null) {
@@ -400,7 +529,8 @@ namespace CoronaPack {
             Work("正在调用已部署的插件…",()=>game.Operate(id,action));
         }
         void Apply() {
-            var plan=new Plan(catalog,Current,game.Tx.Game);
+            if(locations==null) throw new IOException("请先选择游戏目录。");
+            var plan=new Plan(catalog,Current,game.Tx.Game,locations.Values);
             if(plan.Values.ContainsKey("game60fps") && !Confirm("将使用 "+
                 (plan.Values["game60fps"].Text("edition")=="Steam"?"Steam 版":"标准零售版")+
                 " 60 帧文件。请确认游戏发行版匹配，或取消并在插件设置中修改。"))return;

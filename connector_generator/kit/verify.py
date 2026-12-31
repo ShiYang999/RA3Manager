@@ -1,4 +1,4 @@
-"""Offline, read-only check for the bundled RA3Manager v1 contracts (Python 3.9+)."""
+"""Offline, read-only check for the bundled RA3Manager v1/v2 contracts (Python 3.9+)."""
 import argparse
 import hashlib
 import json
@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-SCHEMAS = Path(__file__).resolve().parent / "contracts" / "v1"
+SCHEMAS = Path(__file__).resolve().parent / "contracts"
 
 
 def require(ok, message):
@@ -27,9 +27,9 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
 
 
-def validate(name, value):
+def validate(name, value, version=1):
     # Only the JSON Schema keywords used in this snapshot. No external references.
-    root = read(SCHEMAS / (name + ".schema.json"))
+    root = read(SCHEMAS / ("v2" if version == 2 else "v1") / (name + ".schema.json"))
 
     def check(rule, val, loc):
         def accepts(sub):
@@ -120,21 +120,41 @@ def settings(spec, values):
         require(ok, "bad setting " + key)
 
 
+def target_id(location, target):
+    return (location or "game").casefold() + "\0" + safe(target)
+
+
 def run(args):
     folder = args.package.resolve()
     p = read(source(folder, "plugin.json"))
-    validate("plugin", p)
+    plugin_version = 2 if p.get("schemaVersion") == 2 else 1
+    validate("plugin", p, plugin_version)
     safe(p["id"])
     life = p["lifecycle"]
+    declared = {}
+    for location in p.get("locations", []):
+        require(location["id"] not in declared, "duplicate location " + location["id"])
+        declared[location["id"]] = location
     resources = p.get("resources", []) + p.get("connector", {}).get("command", [])
     targets = set()
     generated = False
+    claimed = {}
     for claim in p.get("claims", []):
+        location = claim.get("location", "game")
+        if location != "game":
+            require(location in declared, "undeclared claim location " + location)
+            require(declared[location]["role"] == "target" and declared[location]["kind"] == "directory",
+                    "claim location is not a target directory " + location)
         target = safe(claim["target"])
-        require(target.split("/")[0] not in ("ra3.exe", "ra3runtime"), "reserved target " + target)
+        if location == "game":
+            require(target.split("/")[0] not in ("ra3.exe", "ra3runtime"), "reserved target " + target)
+        bucket = claimed.setdefault(location.casefold(), [])
         require(not any(t == target or t.startswith(target + "/") or target.startswith(t + "/")
-                        for t in targets), "overlapping claim " + target)
-        targets.add(target)
+                        for t in bucket), "overlapping claim " + target)
+        bucket.append(target)
+        key = target_id(location, target)
+        require(key not in targets, "duplicate claim " + target)
+        targets.add(key)
         if "source" in claim:
             resources.append(claim["source"])
         else:
@@ -155,7 +175,12 @@ def run(args):
     if not args.context:
         return
     c = read(args.context)
-    validate("context", c)
+    context_version = 2 if c.get("schemaVersion") == 2 else 1
+    require(context_version == plugin_version, "context schema version differs from plugin")
+    validate("context", c, context_version)
+    if plugin_version == 2:
+        for location in declared:
+            require(location in c["locations"], "context missing location " + location)
     require((c["pluginId"], c["pluginVersion"]) == (p["id"], p["version"]), "package mismatch")
     settings(spec, c["settings"])
     op = c["operation"]
@@ -170,15 +195,16 @@ def run(args):
     if not args.result:
         return
     r = read(args.result)
-    validate("status", r)
+    validate("status", r, context_version)
     require(r["success"] or r["code"] >= 1000, "reserved Runner code")
     need_files = c.get("stage") == "static" and r["success"]
     require(need_files == ("files" in r), "unexpected or missing files")
     if need_files:
         for row in r["files"]:
             target = safe(row["target"])
-            require(target in targets, "undeclared or repeated target " + target)
-            targets.remove(target)
+            key = target_id(row.get("location", "game"), target)
+            require(key in targets, "undeclared or repeated target " + target)
+            targets.remove(key)
             safe(row["source"])
             if args.staging:
                 file = source(args.staging.resolve(), row["source"])
@@ -197,7 +223,7 @@ if __name__ == "__main__":
         parser.add_argument("--" + arg, type=Path)
     try:
         run(parser.parse_args())
-        print("PASS: Connector v1 structure and supplied files (no plugin executed)")
+        print("PASS: Connector v1/v2 structure and supplied files (no plugin executed)")
     except (ValueError, TypeError, KeyError, OSError, OverflowError, RecursionError) as error:
         print("FAIL:", str(error), file=sys.stderr)
         sys.exit(1)

@@ -42,7 +42,7 @@ namespace CoronaPack {
             var item=state.Rows("retained").SingleOrDefault(x=>x.Text("id")==id);
             Json.Check(item!=null,"此插件尚未部署");
             var p=Snapshot(state,item);
-            var context=p.Context(state.Text("profileId"),item.Child("settings"),Tx.Game,action==null?"status":"action");
+            var context=p.Context(state.Text("profileId"),item.Child("settings"),Tx.Game,action==null?"status":"action",state.Child("roots"));
             if(action!=null) context["actionId"]=action;
             int? pid=GamePid(Tx.Game);
             if(pid.HasValue) context["gamePid"]=pid.Value;
@@ -52,7 +52,7 @@ namespace CoronaPack {
             foreach(var item in old.Rows("retained").Reverse()) {
                 if(!item.Flag("disable") || plan!=null && plan.Plugins.Any(candidate=>candidate.Id==item.Text("id") && candidate.Version==item.Text("version"))) continue;
                 var p=Snapshot(old,item);
-                var c=p.Context(old.Text("profileId"),item.Child("settings"),Tx.Game,"disable");
+                var c=p.Context(old.Text("profileId"),item.Child("settings"),Tx.Game,"disable",old.Child("roots"));
                 Calls.Success(p,Calls.Run(runner,logs,p,c));
             }
         }
@@ -64,21 +64,26 @@ namespace CoronaPack {
         void Static(Plugin p,Plan plan,string work,Dictionary<string,byte[]> output) {
             if(!p.Generated) {
                 foreach(var claim in p.Claims)
-                    output.Add("game/"+claim.Text("target"),Source(p.Dir,claim.Text("source")));
+                    output.Add(plan.ClaimKey(claim),Source(p.Dir,claim.Text("source")));
                 return;
             }
-            var c=p.Context(plan.ProfileId,plan.Values[p.Id],Tx.Game,"enable");
+            var c=p.Context(plan.ProfileId,plan.Values[p.Id],Tx.Game,"enable",plan.Locations);
             string stage=Paths.Under(work,p.Id);
             Directory.CreateDirectory(stage);
             c["stage"]="static"; c["stagingDir"]=stage;
             var status=Calls.Success(p,Calls.Run(runner,logs,p,c));
-            var expected=new HashSet<string>(p.Claims.Select(r=>r.Text("target")),Paths.Windows);
+            var expected=p.Claims.ToDictionary(
+                item=>Plugin.RequestFileKey(item.Text("location","game"),item.Text("target")),
+                item=>item,Paths.Windows);
             foreach(var f in status.Rows("files")) {
                 string target=f.Text("target");
-                Paths.Target(Tx.Game,target);
+                string key=Plugin.RequestFileKey(f.Text("location","game"),target);
+                Map matchedClaim;
+                Json.Check(expected.TryGetValue(key,out matchedClaim),p.Id+" 重复或未声明的暂存目标 "+target);
                 var data=Source(stage,f.Text("source"));
-                Json.Check(expected.Remove(target) && f.Text("sha256")==Engine.Hash(data),p.Id+" 非法暂存文件 "+target);
-                output.Add("game/"+target,data);
+                Json.Check(f.Text("sha256")==Engine.Hash(data),p.Id+" 暂存文件摘要不符 "+target);
+                expected.Remove(key);
+                output.Add(plan.ClaimKey(matchedClaim),data);
             }
             Json.Check(expected.Count==0,p.Id+" 缺失暂存文件");
         }
@@ -90,7 +95,11 @@ namespace CoronaPack {
             string work=Paths.Under(Engine.Home,"Transactions/"+id);
             var output=new Dictionary<string,byte[]>(Paths.Windows);
             var old=Tx.Applied;
-            var next=new Map{{"deploymentId",id},{"name",plan==null?"初始环境":plan.Name}};
+            var oldRoots=old.Child("roots");
+            var newRoots=plan==null?new Map():plan.Locations;
+            var next=new Map{{"deploymentId",id},{"name",plan==null?"初始环境":plan.Name},{"roots",newRoots}};
+            Tx.SetLocations(oldRoots);
+            Tx.AddLocations(newRoots);
             var watch=new HashSet<string>(old.Child("files").Keys,Paths.Windows);
             var retained=new List<Map>();
             if(plan!=null) {
@@ -99,7 +108,7 @@ namespace CoronaPack {
                 foreach(var p in plan.Plugins) {
                     var current=new Plugin(p.Dir);
                     Json.Check(Json.Encode(current.Doc)==Json.Encode(p.Doc),p.Id+" 清单已修改，请刷新后重试");
-                    foreach(var claim in p.Claims) watch.Add("game/"+claim.Text("target"));
+                    foreach(var claim in p.Claims) watch.Add(plan.ClaimKey(claim));
                     if(!p.Retain) continue;
                     bool runtime=p.Runtime!="none";
                     var entry=plan.Entry(p);

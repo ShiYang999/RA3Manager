@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "callId": "call-2",
+  "profileId": "profile-1",
+  "pluginId": "corona-example",
+  "pluginVersion": "1.0.0",
+  "pluginDir": "C:\\Games\\Red Alert 3\\RA3Runtime\\Plugins\\corona-example",
+  "gameDir": "C:\\Games\\Red Alert 3",
+  "locations": {
+    "corona": "D:\\Corona",
+    "corona-log": "D:\\Corona\\corona.log"
+  },
+  "settings": {},
+  "operation": "enable",
+  "stage": "late",
+  "sessionId": "session-7",
+  "launch": {"gameFile": "C:\\Games\\Red Alert 3\\Data\\ra3_1.12.game", "arguments": "-win"},
+  "gamePid": 4321
+}

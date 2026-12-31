@@ -23,11 +23,13 @@ class Smoke {
         string home=AppDomain.CurrentDomain.BaseDirectory;
         string root=Path.Combine(home,"模拟 01");
         string game=Path.Combine(root,"Game"),data=Path.Combine(game,"Data"),p=Path.Combine(root,"Plugin");
+        string extra=Path.Combine(root,"Extra");
         string output=Path.Combine(home,"Reports");
         string exe=Path.Combine(p,"DemoPlugin.exe");
         try {
             Directory.CreateDirectory(data);
             Directory.CreateDirectory(Path.Combine(p,"payload"));
+            Directory.CreateDirectory(extra);
             File.Copy(Path.Combine(home,"Mock.exe"),exe);
             File.Copy(Path.Combine(home,"Mock.exe"),Path.Combine(data,"ra3_1.12.game"));
             foreach(string dest in new[]{p,data})File.Copy(Path.Combine(home,"DemoLibrary.dll"),Path.Combine(dest,"DemoLibrary.dll"));
@@ -35,7 +37,7 @@ class Smoke {
             File.WriteAllText(Path.Combine(p,"payload","Rules.ini"),"[Rules]\r\nDifficulty=2\r\n");
             string ini=Path.Combine(data,"Options.ini");
             File.WriteAllText(ini,"[Example]\r\nenabled=0\r\nsecret=OLD_PRIVATE_VALUE\r\n");
-            var opt=new Options{Game=game,Plugin=exe,Output=output};
+            var opt=new Options{Game=game,Plugin=exe,Extra=extra,Output=output};
             using(var rec=new Recorder(opt)) {
                 rec.Start();
                 rec.Mark("启动插件");
@@ -57,8 +59,12 @@ class Smoke {
                 Thread.Sleep(450);
                 string dir=rec.Finish();
                 var d=rec.Data;
-                Assert(d.Final.Changes.Count==1 && d.Final.Changes[0].Path=="游戏/Data/Rules.ini","net file diff");
-                Assert(d.Final.Changes[0].Sources.Single()=="插件/payload/Rules.ini","SHA-256 source mapping");
+                Assert(d.Final.Changes.Count==2 &&
+                    d.Final.Changes.Any(c=>c.Path=="游戏/Data/Rules.ini") &&
+                    d.Final.Changes.Any(c=>c.Path=="附加/Target.ini"),"net file diff");
+                Assert(d.Final.Changes.Single(c=>c.Path=="游戏/Data/Rules.ini").Sources.Single()=="插件/payload/Rules.ini" &&
+                    d.Final.Changes.Single(c=>c.Path=="附加/Target.ini").Sources.Single()=="插件/payload/Rules.ini",
+                    "SHA-256 source mapping in game and external roots");
                 Assert(d.Points[0].Changes.Single(c=>c.Path.EndsWith("Options.ini")).IniKeys.Length==2,"temporary INI changes");
                 Assert(d.Temporary.Any(k=>k.EndsWith("ready.log")),"transient file");
                 Assert(d.Events.Any(e=>e.Kind=="重命名"),"rename");
@@ -70,10 +76,16 @@ class Smoke {
                 string html=File.ReadAllText(Path.Combine(dir,"report.html"));
                 Assert(!json.Contains("NEVER_EXPORT")&&!json.Contains("OLD_PRIVATE")&&!json.Contains("Users")&&!json.Contains("\"Keys\":"),"no values or machine paths");
                 Assert(!html.Contains("<script>") && html.Contains("&lt;示例&gt; &amp; 设置"),"HTML encoding");
+                Assert(html.Contains("外部目标根候选") && html.Contains("外部根目录与 Connector v2"),
+                    "external root appears in report");
                 using(var stream=File.OpenRead(dir+".zip"))
                 using(var zip=new ZipArchive(stream,ZipArchiveMode.Read)) {
-                    Assert(zip.Entries.Count==24 && zip.GetEntry("README_FIRST.md")!=null && zip.GetEntry("verify.py")!=null &&
-                        zip.GetEntry("contracts/v1/plugin.schema.json")!=null,"self-contained ZIP");
+                    Assert(zip.GetEntry("README_FIRST.md")!=null && zip.GetEntry("verify.py")!=null &&
+                        zip.GetEntry("contracts/v1/plugin.schema.json")!=null &&
+                        zip.GetEntry("CONNECTOR_V2.md")!=null &&
+                        zip.GetEntry("contracts/v2/plugin.schema.json")!=null &&
+                        zip.GetEntry("contracts/v2/Test-Contracts.ps1")!=null &&
+                        zip.GetEntry("contracts/v2/examples/corona/plugin.json")!=null,"self-contained v1/v2 ZIP");
                     Assert(!zip.Entries.Any(e=>e.FullName.EndsWith(".exe")||e.FullName.EndsWith(".dll")||e.FullName.EndsWith(".ini")),"no plugin payloads");
                 }
                 Console.WriteLine("REPORT "+dir);

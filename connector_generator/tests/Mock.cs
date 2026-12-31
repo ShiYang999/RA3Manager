@@ -18,6 +18,7 @@ class Mock {
         }
         string root=args[0],data=Path.Combine(root,"Game","Data");
         File.Copy(Path.Combine(root,"Plugin","payload","Rules.ini"),Path.Combine(data,"Rules.ini"));
+        File.Copy(Path.Combine(root,"Plugin","payload","Rules.ini"),Path.Combine(root,"Extra","Target.ini"));
         File.WriteAllText(Path.Combine(data,"Options.ini"),"[Example]\r\nenabled=1\r\nsecret=NEVER_EXPORT_THIS_VALUE\r\n");
         File.WriteAllText(Path.Combine(data,"temporary.log"),"dummy");
         File.Move(Path.Combine(data,"temporary.log"),Path.Combine(data,"ready.log"));

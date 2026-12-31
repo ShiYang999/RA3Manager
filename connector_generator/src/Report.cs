@@ -25,8 +25,19 @@ namespace ConnectorGenerator {
                 key.Equals("游戏/RA3Runtime",StringComparison.OrdinalIgnoreCase)||
                 key.StartsWith("游戏/RA3Runtime/",StringComparison.OrdinalIgnoreCase);
         }
+        static string RootOf(string path) {
+            int slash=path.IndexOf('/');
+            return slash<0?path:path.Substring(0,slash);
+        }
+        static string LeafOf(string path) {
+            string root=RootOf(path);
+            return path.Length>root.Length?path.Substring(root.Length+1):"";
+        }
+        static bool OutsideGame(Change c) {
+            return !RootOf(c.Path).Equals("游戏",StringComparison.Ordinal);
+        }
         static bool Candidate(Change c) {
-            if(!c.Path.StartsWith("游戏/") || Reserved(c.Path) || c.After==null || c.Kind=="未核实")return false;
+            if(RootOf(c.Path)=="插件" || Reserved(c.Path) || c.After==null || c.Kind=="未核实")return false;
             string ext=Path.GetExtension(c.Path).ToLowerInvariant();
             return !new[]{".tmp",".log",".bak",".dmp",".ra3replay",".sav",".ra3skirmish"}.Contains(ext);
         }
@@ -39,14 +50,24 @@ namespace ConnectorGenerator {
             var changes=d.Final.Changes;
             var mapped=changes.Where(c=>Candidate(c)&&c.Sources.Length>0).ToList();
             var other=changes.Where(c=>Candidate(c)&&c.Sources.Length==0).ToList();
+            var gameMapped=mapped.Where(c=>!OutsideGame(c)).ToList();
+            var externalMapped=mapped.Where(OutsideGame).ToList();
+            var gameOther=other.Where(c=>!OutsideGame(c)).ToList();
+            var externalOther=other.Where(OutsideGame).ToList();
+            var externalChanges=changes.Where(c=>OutsideGame(c)&&RootOf(c.Path)!="插件").ToList();
             var game=d.Events.FirstOrDefault(e=>e.Kind=="发现游戏"||e.Kind=="游戏已在运行");
             var found=d.Events.Where(e=>e.Kind=="发现进程" && (e.Subject.StartsWith("插件/")||Scope.Eq.Equals(e.Subject,d.Entry))).ToList();
-            if(mapped.Count>0)notes.Add("A · 直接复制候选。"+Examples(mapped.Select(c=>c.Path))+
+            if(gameMapped.Count>0)notes.Add("A · 直接复制候选。"+Examples(gameMapped.Select(c=>c.Path))+
                 " 与插件目录基线中的文件内容一致。确认离线复制即可生效后，把来源和目标写入 claims。若有多个同内容来源，先确认版本。");
-            if(other.Count>0)notes.Add("A · 检查生成逻辑。"+Examples(other.Select(c=>c.Path))+
+            if(externalMapped.Count>0)notes.Add("外部目标根候选。检测到游戏目录之外的同内容变化："+Examples(externalMapped.Select(c=>c.Path))+
+                "。v1 的 claims 只能相对 gameDir，不能用它部署这些文件；若确认是插件部署目标，需要 Connector v2 的 target location，并由用户在本机 Manager 中绑定该目录。若只是启动器或只读依赖，声明为 reference location。目录角色必须由用户确认。");
+            if(gameOther.Count>0)notes.Add("A · 检查生成逻辑。"+Examples(gameOther.Select(c=>c.Path))+
                 " 在结束时仍有差异，未找到相同内容的插件源文件。核实是否由插件生成，并排除游戏自身写入。需要生成时由 enable static 写入暂存目录，返回 files 和 SHA-256。");
+            if(externalOther.Count>0)notes.Add("外部根变化。"+Examples(externalOther.Select(c=>c.Path))+
+                " 有差异但未找到同内容的插件基线文件。先确认是插件生成/合并、用户已有文件，还是启动器自身写入；若确认为部署目标，需要 v2 target location 和用户绑定，不能直接写成 v1 的 gameDir 目标。");
+            if(externalChanges.Count>0)notes.Add("协议要求。本报告检测到游戏目录之外的变化；若这些变化属于插件部署，必须使用 Connector v2 的 locations、claims.location、上下文 locations 和运行清单 locations；v1 不能表达外部 target 根。Manager 需要用户为 target 位置选择目录，Manager 负责 claims 文件的备份、冲突和还原。");
             if(changes.Any(c=>Reserved(c.Path)))notes.Add("存在启动器保留路径的变化。RA3.exe 和 RA3Runtime 由 Manager 管理，不应作为插件的独占目标。");
-            if(changes.Any(c=>c.Path.StartsWith("游戏/")&&c.Kind=="删除"))notes.Add("有游戏文件被删除。先核实它是原有资源还是本次产生的临时文件。v1 的复制声明不能表达任意删除。");
+            if(changes.Any(c=>!OutsideGame(c)&&c.Kind=="删除"))notes.Add("有游戏文件被删除。先核实它是原有资源还是本次产生的临时文件。v1 的复制声明不能表达任意删除。");
             if(d.Points.Any(cp=>cp.Changes.Any(c=>!changes.Any(last=>Scope.Eq.Equals(c.Path,last.Path)))))
                 notes.Add("阶段快照中有结束时已恢复的变化。检查是否属于每局准备和退出清理，避免直接当作永久部署。");
             if(d.Entry!=null && new[]{".bat",".cmd",".ps1",".vbs",".js"}.Contains(Path.GetExtension(d.Entry).ToLowerInvariant()))
@@ -132,19 +153,27 @@ tr:hover{background:#fff7ed}details{margin:10px 0}summary{cursor:pointer;font-we
             foreach(var p in stats)html.Append("<div>"+H(p.Key)+"<b>"+H(p.Value)+"</b></div>");
             html.Append("</div>");
             md.AppendLine(String.Join(" · ",stats.Select(p=>p.Key+" "+p.Value))).AppendLine();
-            Paragraph("交给 Agent 前先核对文件名、配置键名和手动备注。发送本轮同名 ZIP。包内 README_FIRST.md 提供任务说明，含固定规范、4 份 Schema、调用示例与离线校验工具，不含原插件文件或管理器源码。");
+            Paragraph("交给 Agent 前先核对文件名、配置键名和手动备注。发送本轮同名 ZIP。包内 README_FIRST.md 提供任务说明，含固定规范、v1/v2 各四份 Schema、调用示例与离线校验工具，不含原插件文件或管理器源码。");
             Heading("编写 Connector 时先验证什么");
             Paragraph("以下为时序和文件内容推断。单次观察不能证明哪个进程写入了文件，也不能证明某个启动阶段必需。");
             foreach(string s in d.Suggestions) {
                 html.Append("<div class='note'>"+H(s)+"</div>");
                 md.AppendLine("- "+M(s));
             }
-            Heading("候选部署映射");
+            Heading("候选部署目标");
             var targets=d.Final.Changes.Where(Candidate).ToList();
             if(targets.Count==0)Paragraph("本次未列出候选目标。");
-            else Table(new[]{"游戏相对路径","插件基线中的同内容文件","判断依据"},targets.Select(c=>new[]{
-                c.Path.Substring("游戏/".Length),c.Sources.Length==0?"待查":String.Join("，",c.Sources),
+            else Table(new[]{"根","根内路径","插件基线中的同内容文件","判断依据"},targets.Select(c=>new[]{
+                RootOf(c.Path),LeafOf(c.Path),c.Sources.Length==0?"待查":String.Join("，",c.Sources),
                 c.Sources.Length>0?"完整 SHA-256 一致":c.Kind+"，来源未确认"}));
+            var external=d.Final.Changes.Where(c=>OutsideGame(c)&&RootOf(c.Path)!="插件").ToList();
+            if(external.Count>0) {
+                Heading("外部根目录与 Connector v2");
+                Paragraph("报告观察到游戏目录之外的变化："+String.Join("、",external.Select(c=>RootOf(c.Path)).Distinct().ToArray())+
+                    "。v1 的 claims 只能相对 gameDir，不能用它部署这些文件。");
+                Paragraph("如果某个外部根是插件部署目标，必须使用 Connector v2 的 target location：插件声明位置 ID、角色和标记，用户在 Manager 中选择并绑定该目录，Manager 负责 claims 文件的备份、冲突和还原。若该目录只是启动器或只读工具依赖，应声明 reference location。报告无法判断目录角色，需用户确认。");
+                Paragraph("v2 插件清单使用 schemaVersion 2、claims.location、locations；上下文和 runtime.json 带 locations；生成的 Status files 带 location。");
+            }
             Heading("关键时序");
             var key=d.Events.Where(e=>!e.Kind.EndsWith("通知") && e.Kind!="重命名").ToList();
             Timeline(key);
@@ -155,8 +184,8 @@ tr:hover{background:#fff7ed}details{margin:10px 0}summary{cursor:pointer;font-we
                 Heading("阶段快照　"+Time(point.Ms)+"　"+point.Name);
                 Diff(point);
                 var matches=point.Changes.Where(c=>Candidate(c)&&c.Sources.Length>0).ToList();
-                if(matches.Count!=0)Table(new[]{"本阶段游戏相对路径","与插件基线内容一致的文件"},
-                    matches.Select(c=>new[]{c.Path.Substring("游戏/".Length),String.Join("，",c.Sources)}));
+                if(matches.Count!=0)Table(new[]{"根","本阶段根内路径","与插件基线内容一致的文件"},
+                    matches.Select(c=>new[]{RootOf(c.Path),LeafOf(c.Path),String.Join("，",c.Sources)}));
             }
             if(d.Temporary.Count!=0) {
                 Heading("有目录通知但无最终差异");
@@ -172,12 +201,21 @@ tr:hover{background:#fff7ed}details{margin:10px 0}summary{cursor:pointer;font-we
                 html.Append("<p>"+H(line)+"</p>");
                 md.AppendLine(line).AppendLine();
             }
+            var outside=d.Final.Changes.Any(c=>OutsideGame(c)&&RootOf(c.Path)!="插件");
+            if(outside) {
+                Heading("RA3Manager Connector v2 · 外部位置");
+                string extended=Bundle.Read("CONNECTOR_V2.md");
+                foreach(var line in extended.Split('\n').Select(l=>l.Trim()).Where(l=>l.Length>0&&!l.StartsWith("#"))) {
+                    html.Append("<p>"+H(line)+"</p>");
+                    md.AppendLine(line).AppendLine();
+                }
+            }
             Heading("范围与限制");
             Paragraph("文件基线 "+d.InitialFiles+" 项，结束 "+d.FinalFiles+" 项。未计算摘要 "+d.HashSkipped+
                 " 次。单文件上限 32 MiB，每次快照总计最多读取 512 MiB。大文件只比较长度和修改时间。");
             Paragraph("INI 键比较"+(d.IniEnabled?"已开":"已关")+"，目录内模块"+(d.ModuleProbe?"已开":"已关")+
                 "，当前用户的 RA3 注册表项"+(d.RegistryProbe?"已开":"已关")+"。程序按约 300 毫秒间隔取样，可能错过短命进程、模块或无窗口程序的就绪时间。未观察到 DLL 不能排除它被加载过。窗口出现不代表已到主菜单。");
-            Paragraph("进程只记录可执行文件位于观察目录内的程序。附加目录只用于找线索，不能直接作为游戏内的部署目标。");
+            Paragraph("进程只记录可执行文件位于观察目录内的程序。附加目录只用于找线索；它可能是 v2 外部 target/reference 位置，需要用户确认角色，不能直接当作 gameDir 目标。");
             Paragraph("文件通知按收到时间排序，同一路径的密集写入会合并。没有采集文件读取、网络内容、进程内存、窗口标题或命令行。工具不还原插件自身的修改。");
             foreach(string warning in d.Warnings)Paragraph("提示　"+warning);
             Heading("完整事件索引");

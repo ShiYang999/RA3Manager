@@ -2,6 +2,8 @@
 
 适用 RA3Manager 3.0 预览版。以下规则固定随包提供，不由探针推断。完整接口见 contracts/v1/README.md，字段约束见同目录四份 Schema。
 
+**本摘要只覆盖 v1。** 若报告检测到 gameDir 之外的变化，或插件清单声明了 `locations`，必须改用 [Connector v2 摘要](CONNECTOR_V2.md) 与 v2 Schema；v2 增加外部 target/reference 位置、`claims.location`、上下文与 runtime 的 `locations`，以及 Status files 的 `location`。
+
 - 交付 Plugins/<插件目录>/plugin.json 和实际需要的资源。清单必须有 schemaVersion（数字 1）、id、name、三段数字 version、lifecycle。JSON 文件用 UTF-8，不带 BOM，禁止重复键和未定义字段。安装、扫描和绘制按钮时不执行脚本。
 - lifecycle.static 是布尔值，runtime 为 none、early、late 之一。允许 A、B1、B2、A+B1、A+B2。每个插件最多一个 B 阶段，纯 A 不登记 onExit。
 - A 在应用时执行。直接复制的 claims 每项含 source 和 target，可无脚本。生成模式的 claims 每项仅含 target，执行 enable static。只写 stagingDir，成功返回 files，逐项列出 source、target、sha256。两种模式不能混用。

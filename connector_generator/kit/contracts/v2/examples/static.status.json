@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "code": 0,
+  "message": "已生成外部目录文件。",
+  "files": [
+    {
+      "source": "EnhancerCorona.dll",
+      "target": "tools/EnhancerCorona.dll",
+      "location": "corona",
+      "sha256": "c7a20fd92acfbfc6ffdf4f659184e329a280a8de0532019f13b47d9f5c432fc1"
+    }
+  ]
+}

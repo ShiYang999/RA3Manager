@@ -2,6 +2,8 @@
 
 本规范对应架构设计 v0.3 的第一步，供插件作者、Manager、Executor 和 ConnectorRunner 共同使用。3.0 预览版已接入本协议，2.2.0 不读取这些文件。示例只含协议数据，省略了脚本、游戏文件和插件本体，不能直接安装。可运行的 B 阶段示例见 [samples](../../samples)。
 
+需要把它部署到 `gameDir` 之外的目录时，使用 [v2](../v2/README.md)：它增加外部位置声明、`claims.location`、上下文/运行清单的 `locations` 和 Status 文件的 `location`。v1 插件继续有效。
+
 | 数据 | 写入方 → 读取方 | 格式 | 示例 |
 |---|---|---|---|
 | `plugin.json` | 插件作者 → Manager、Runner | [插件清单](plugin.schema.json) | [副官](examples/adjutant/plugin.json) |
