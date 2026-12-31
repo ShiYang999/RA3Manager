@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "preflight",
+  "name": "启动前检查",
+  "version": "1.0.0",
+  "lifecycle": {"static": false, "runtime": "early"},
+  "connector": {"command": ["connector.cmd"], "timeoutMs": 30000},
+  "dependencies": [
+    {
+      "id": "adjutant",
+      "minVersion": "1.0.0",
+      "forStage": "early",
+      "requiresStage": "static"
+    }
+  ]
+}

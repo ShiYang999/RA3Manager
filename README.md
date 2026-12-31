@@ -1,49 +1,52 @@
 EA has not endorsed and does not support this product.
 
-# RA3Manager · 红警 3 综合插件管理器
+# RA3Manager · 3.0 预览版
 
-面向《命令与征服：红色警戒 3》1.12 的 Windows 桌面工具。一次选择游戏目录，按单机、联机、自定义三套配置切换插件。应用配置后仍用 RAT 或原有启动器进入游戏。
+面向 Windows 版《红色警戒 3》1.12。管理器读取插件清单、编辑档位并在“应用配置”时提交部署。启用启动任务的档位使用配套的 RA3Bar Executor。纯静态插件不更换启动器。
 
-**版本 2.2.0 · 源码发布**。本仓库提供管理器和单机辅助源码。游戏主程序、预编译 DLL、高刷差异文件和第三方插件需另行准备。仅编译管理器即可查看和修改界面，实际应用配置需要相应资源。副官原生组件由第三方提供，自动存档工具不在本版内。
+- [使用与旧版迁移](Getting-started.md)
+- [插件清单、运行清单和 Connector v1 接口](contracts/v1/README.md)
+- [内置适配器](packages)与[可运行的 B1、B2 示例](samples)
 
-## v2.2.0 · AI 副官
+## 构建
 
-- 新增 [YURI-PR1ME 的 RA3 副官](https://github.com/YURI-PR1ME/ra3-semiautomatic-plugin)及控制台，可托管部队和生产建筑。
-- 单机默认开启，联机与自定义默认关闭。旧配置缺失副官字段时沿用上述规则。已有的手动开关保留。
-- 单机视距 1.50 倍，联机高刷默认不限制。CoronaMT 五项额外优化单机开启、联机关闭。
-- 完整解压后选择版本并应用配置。启动游戏进入主菜单，再打开副官控制台。单机和自定义使用 2.7.1，联机使用 2.9.0-online-merge2 测试版。联机副官仅供全员同意、使用同版的私人测试房。
-- 升级请备份并迁移旧 Backup 和 Config。已有配置会覆盖出厂值，想采用新版预设可按页点击“恢复本页默认”后应用。
+Manager、Runner、ExecutorHost 和内置适配器使用 .NET Framework 4.8。源码不包含游戏文件、补丁二进制或第三方插件。只构建管理器和通用运行程序时，在仓库根目录执行 `./Build.ps1`，输出位于 `bin/RA3Manager`。旧入口 `code/build.cmd` 也可使用，输出位于 `code`。
 
-副官两套资源各含 CnCFpsUnlocker.dll 和 adjutant_launcher.exe，分别放入 Plugins/Adjutant/Single 和 Plugins/Adjutant/Online。编译管理器无需这些文件。
+完整本地构建需要匹配的旧版 Plugins 目录、同级的 RA3Bar-RA3Launcher 配套开发分支和 32 位 MinGW-w64（包含 C++17 和 windres）。将下例目录替换为自己的路径。已配置编译器 PATH 时可省略 MinGW。输出目录应独立于游戏及旧版管理器。
 
-## 三套配置
+```powershell
+$build = @{
+    LegacyPlugins = 'D:\RA3Manager-2.2\Plugins'
+    LauncherSource = '..\RA3Bar-RA3Launcher'
+    MinGW = 'D:\Toolchain\mingw32\bin'
+}
+./Build.ps1 @build
+```
 
-| 功能 | 单机默认 | 联机默认 | 自定义 |
-|---|---|---|---|
-| 魔改 60 帧 | 开，区分学习版和 Steam 版 | 关 | 可选 |
-| 小琪原生高刷 | 关 | 开，默认不限制 | 可选，与魔改互斥 |
-| CoronaMT | 开 | 开 | 可选 |
-| 可能影响同步的五项优化 | 开 | 关 | 可逐项调整 |
-| 视距、开局拉远、自动修理 | 开，默认 1.50 倍 | 关 | 可选 |
+`-LegacyPlugins` 将下文列出的本地资源组装为四个插件包，只复制声明的文件。内置高刷适配器要求已知版本的 1.6.1 文件和差异资源。单机辅助与副官由一个插件负责三份共享文件。 `-LauncherSource` 编译支持会话调度的 `Runtime/RA3.exe`。普通 RA3Bar 二进制不包含此入口，未构建 Executor 时仍可使用纯 A 插件。
 
-选择页签仅保存偏好。退出游戏后点击“应用配置”才会写入游戏 Data 目录。首次接管会保存原有文件。遇到同名插件时先核对冲突清单，尤其是其他工具可能共用的 winmm.dll 和 d3d9.dll。请保留自己的 Backup 目录。
+## 验证
 
-## 构建与修改
+用 PowerShell 7.4 或以上运行 `./Test.ps1`，覆盖协议、脚本调用、档位和部署事务。带上上述参数运行 `./Test.ps1 @build`，额外测试动态控件、旧版整合、资源对照及 C++ 启动握手。可增加 `-LauncherSmoke`，让实际编译的图形启动器打开模拟游戏，可能短暂显示启动画面。每次运行都在临时目录创建测试副本，保留测试产物用于排查。未验证真实游戏内的载入效果、实际联机同步和第三方启动器兼容性。
 
-1. 在 Windows 安装 .NET Framework 4.8，确认系统提供 Framework 目录下的 C# 编译器。
-2. 打开仓库目录，在 PowerShell 中执行 `.\code\build.cmd`。输出为 `code\RA3Manager.exe`。
-3. 将 EXE 复制到独立且可写的测试目录，按下表准备同级 Plugins 文件夹。不要在真实游戏目录内做开发测试。
-4. 首次打开后手动选择游戏根目录或 Data，再选择游戏发行版。发行版选项只影响魔改 60 帧，两种版本共用同一份基础原版。Steam 和多人联机兼容性需实机验证。
+## 代码入口
 
-| 文件 | 修改入口 |
+| 文件 | 职责 |
 |---|---|
-| [Manager.cs](code/Manager.cs) | 主界面、模式切换、高级配置 |
-| [Engine.cs](code/Engine.cs) | Profile 默认值、互斥校验、资源部署、冲突和回滚 |
-| [Controls.cs](code/Controls.cs) | 控件与配色 |
-| [Tests.cs](code/Tests.cs) | 文件操作测试，需要匹配的本地插件资源 |
-| [local13](local13/) | 去除独立帧率功能的单机辅助与加载器 |
+| [Manager.cs](code/Manager.cs)、[Controls.cs](code/Controls.cs) | WinForms 界面、按清单生成控件、手动按钮 |
+| [Profiles.cs](code/platform/Profiles.cs)、[Catalog.cs](code/platform/Catalog.cs) | 导入旧 INI、档位读写、扫描、依赖排序和冲突检测 |
+| [Deployment.cs](code/platform/Deployment.cs)、[Transaction.cs](code/platform/Transaction.cs) | 独立暂存、快照、初始备份、校验与恢复 |
+| [Runner.cs](code/platform/Runner.cs)、[Calls.cs](code/platform/Calls.cs) | 单次调用的进程、超时、结果和日志 |
+| [ExecutorHost.cs](code/platform/ExecutorHost.cs) | 每局 B1、B2、运行依赖和逆序清理 |
+| [Plugin.cs](code/platform/Plugin.cs)、[Json.cs](code/platform/Json.cs) | 清单语义、路径校验和嵌入的四份 Schema |
+| [PackAdapter.cs](code/platform/PackAdapter.cs)、[Engine.cs](code/Engine.cs) | 复用原有资源校验、生成算法和九文件备份读取 |
+| [local13](local13/) | 单机辅助与加载器源码 |
 
-首次修改可以试着在 Engine.cs 的 Profile 构造函数中加入 `if (m == 1) fps = 120;`，重新编译后进入联机页点击“恢复本页默认”，检查帧率是否设为 120 FPS。已有配置会覆盖构造函数的初始值。
+## 运行与恢复
+
+Manager 将首次备份和已应用记录保存在 `Backup/<安装目录标识>/Platform`。备份按内容摘要保存。首次接管旧目录时读取原九文件清单，保留原清单及文件。应用前先检查目标冲突并生成暂存文件。原始快照、运行包和新状态均参加事务。提交中断时保留 Pending.json。恢复时如发现既不同于提交前又不同于提交后的内容，将停止并保留现场。
+
+一次启动对应一个 ExecutorHost。启动器确认最终参数后才建立会话，在收到 READY 之前不会创建游戏。创建后将 PID 发送给 Host，同时继续原窗口调整。游戏退出时通知 Host 完成清理。Manager 可以在另一目录或已关闭。执行脚本前应确认来源可信。当前版本不提供脚本沙箱、签名验证或联网商店。
 
 ## 本地资源清单
 
@@ -57,6 +60,7 @@ EA has not endorsed and does not support this product.
 | Plugins/CoronaMT | CoronaMT.dll、winmm.dll、CoronaMT.ini |
 | Plugins/Disengage | RA3 Disengage 1.6.1 的 EXE、1.6.1.delta、RA3Frame112.dll、RA3Frame112.patcher-owner |
 | Plugins/SinglePlayerTools | CnCFpsUnlocker.dll、d3d9.dll、RA3Local.ini |
+| Plugins/Adjutant/Single 和 Plugins/Adjutant/Online | 两个目录均需 CnCFpsUnlocker.dll 和 adjutant_launcher.exe |
 
 游戏文件和部分补丁资源有哈希校验。仅改名无法适配不同版本。1.6.1.delta 是本版配套资源，仅有原作者的 EXE 无法完成本版的内置高刷流程。
 

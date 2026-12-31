@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "callId": "call-5",
+  "profileId": "profile-1",
+  "pluginId": "report",
+  "pluginVersion": "1.0.0",
+  "pluginDir": "C:\\Games\\Red Alert 3\\RA3Runtime\\Plugins\\report",
+  "gameDir": "C:\\Games\\Red Alert 3",
+  "settings": {"enabled": true},
+  "operation": "onExit",
+  "sessionId": "session-7",
+  "gamePid": 4321,
+  "reason": "game_exited"
+}

@@ -6,205 +6,443 @@ using System.Linq;
 using System.Diagnostics;
 using System.Windows.Forms;
 using System.ComponentModel;
-using System.Threading;
 using System.Reflection;
-[assembly: AssemblyVersion("2.2.0.0")]
+using System.Collections.Generic;
+
+[assembly: AssemblyVersion("3.0.0.0")]
+[assembly: AssemblyInformationalVersion("3.0.0-preview.1")]
 [assembly: AssemblyTitle("红警 3 综合插件管理器")]
 namespace CoronaPack {
-class Manager:Form{
- static Color bg=Color.FromArgb(31,32,36),red=Color.FromArgb(159,34,39),gold=Palette.Accent,white=Palette.Ink,gray=Palette.Muted;
- readonly Button[] tabs=new Button[3];readonly Toggle[] sw=new Toggle[6];Toggle adjSw;Button adjConsole;
- readonly Profile[] modes={new Profile(0),new Profile(1),new Profile(2)};
- readonly ChoiceBox edition=new ChoiceBox();
- readonly System.Collections.Generic.Dictionary<Control,int> positions=new System.Collections.Generic.Dictionary<Control,int>();
- Label mtDesc,mtOn,modDesc;
- Button advanced;
- string EditionPath{get{return Path.Combine(Engine.Config,Path.GetFileName(game.root)+".edition");}}
- readonly ChoiceBox fps=new ChoiceBox(),zoom=new ChoiceBox();
- readonly ToolTip tips=new ToolTip();
- Label path,status,info,hot;Button apply,restore;Engine game;int mode;bool updating,busy;float scale;
- Profile P{get{return modes[mode];}}
- string settings=Path.Combine(Engine.Config,"Settings.ini");
- string ini(int i){return Path.Combine(Engine.Config,new[]{"SinglePlayer","Multiplayer","Custom"}[i]+".ini");}
- int S(int i){return (int)Math.Round(i*scale);}
- Font Face(int n,bool bold){return new Font("Microsoft YaHei UI",n*scale,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);}
- T Put<T>(T c,int x,int y,int w,int h,int size=14,bool bold=false) where T:Control{
- positions[c]=y;c.Font=Face(size,bold);c.Bounds=new Rectangle(S(x),S(y),S(w),S(h));Controls.Add(c);return c;}
- Label L(string t,int x,int y,int w,int h,Color co,int n=14,bool bold=false){
- return Put(new Label{Text=t,ForeColor=co,UseMnemonic=false,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft},x,y,w,h,n,bold);}
- Button B(string t,int x,int y,int w,int h,Action click){
- var b=Put(new Button{Text=t,FlatStyle=FlatStyle.Flat,ForeColor=white,BackColor=Color.FromArgb(48,49,54),Cursor=Cursors.Hand,UseVisualStyleBackColor=false},x,y,w,h,14,true);
- b.FlatAppearance.BorderColor=Palette.Edge;b.FlatAppearance.MouseOverBackColor=Color.FromArgb(102,48,48);b.Click+=delegate{Try(click);};return b;}
- void Try(Action action){try{action();}catch(Exception e){Error(e);}}
- void Error(Exception e){Engine.Log(e.ToString());MessageBox.Show(this,e.Message,"操作未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
- void Section(string title,int y){L("",24,y+6,4,17,red).BackColor=red;L(title,36,y,165,28,white,16,true);}
- void Line(int y){L("",24,y,706,1,gray).BackColor=Color.FromArgb(64,65,69);}
- Manager(){
- AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterScreen;Text="红警 3   |   综合插件管理器";BackColor=bg;ForeColor=white;
- FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;DoubleBuffered=true;Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
- var area=Screen.PrimaryScreen.WorkingArea;using(var g=CreateGraphics())scale=Math.Min(g.DpiX/96f,Math.Min((area.Height-56)/880f,(area.Width-32)/756f));
- ClientSize=new Size(S(756),S(880));Font=Face(14,false);
- var header=Put(new Panel(),0,0,756,82);header.Paint+=delegate(object o,PaintEventArgs a){
- var g=a.Graphics;g.ScaleTransform(scale,scale);g.SmoothingMode=SmoothingMode.AntiAlias;
- using(var fill=new LinearGradientBrush(new Rectangle(0,0,756,82),Color.FromArgb(139,27,35),Color.FromArgb(38,23,28),0f))g.FillRectangle(fill,0,0,756,82);
- using(var pen=new Pen(Color.FromArgb(35,gold))){for(int i=1;i<7;i++)g.DrawEllipse(pen,602-i*23,42-i*23,i*46,i*46);g.DrawLine(pen,446,42,756,42);g.DrawLine(pen,602,0,602,82);}
- using(var ink=new SolidBrush(gold))using(var big=new Font("Microsoft YaHei UI",23,FontStyle.Bold,GraphicsUnit.Pixel))using(var little=new Font("Microsoft YaHei UI",13,GraphicsUnit.Pixel)){
- var star=Enumerable.Range(0,10).Select(k=>{double v=k*Math.PI/5,r=k%2==0?22:10;return new PointF(47+(float)(r*Math.Sin(v)),41-(float)(r*Math.Cos(v)));}).ToArray();
- g.FillPolygon(ink,star);g.DrawEllipse(Pens.BurlyWood,20,14,54,54);
- g.DrawString("红警 3  综合插件管理器",big,Brushes.White,88,11);g.DrawString("RA3  1.12     /     v2.2.0",little,ink,91,49);
- g.DrawLine(Pens.BurlyWood,0,81,756,81);}};
- Section("游戏目录",93);info=L("",266,93,463,28,gold,13);info.TextAlign=ContentAlignment.MiddleRight;
- path=L("首次使用请手动选择游戏目录",25,125,587,34,white);path.BackColor=Color.FromArgb(20,21,24);path.Padding=new Padding(S(8),0,0,0);
- B("选择目录",621,125,109,34,Pick);
- L("游戏版本",26,166,120,32,white,15,true);L("按目录记忆，仅用于选择魔改 60 帧文件",147,166,370,32,gray,13);
- Put(edition,527,166,203,32,14,true);edition.Items.AddRange(new object[]{"请选择游戏版本","学习版","Steam 版"});
- edition.SelectedIndex=0;edition.AccessibleName="游戏版本";
- edition.SelectedIndexChanged+=delegate{if(!updating&&game!=null)Try(delegate{Engine.Save(EditionPath,edition.SelectedIndex.ToString());UpdateUI();});};
- for(int i=0;i<3;i++){int k=i;tabs[i]=B(Profile.Titles[i]+"模式",25+i*236,207,233,40,delegate{mode=k;UpdateUI();Persist();});}
- Section("游戏性能",226);B("恢复本页默认",601,225,129,29,delegate{modes[mode]=new Profile(mode);UpdateUI();Persist();});
- string[] titles={"魔改.game文件60帧","小琪原生高刷补丁","CoronaMT 性能优化","单机视距","开局自动拉远","建筑自动维修"};
- string[] desc={"使用独立的 60 帧游戏文件","基于原版游戏文件，和魔改 60 帧互斥","优化渲染、粒子、输入与寻路计算","设置滚轮能拉到的最远距离","开局拉到所选视距，仍可用滚轮调整","按游戏原有费用和速度维修己方建筑"};
- Section("单机辅助",439);
- for(int i=0;i<6;i++){int k=i,y=258+58*i+(i>=3?40:0);Line(y);
- Put(new SettingIcon(new[]{0,0,2,1,2,3}[i]),25,y+10,38,38);var name=L(titles[i],76,y+5,393,25,white,15,true);
- var detail=L(desc[i],76,y+29,415,23,gray,13);if(i==2)mtDesc=detail;if(i==0)modDesc=detail;var c=sw[i]=Put(new Toggle(titles[i]),667,y+10,60,38);
- c.CheckedChanged+=delegate{if(updating)return;P.Toggle(k,c.Checked);UpdateUI();Try(Persist);};
- name.Click+=delegate{if(c.Enabled)c.Checked=!c.Checked;};
- }
- foreach(var f in Profile.Rates)fps.Items.Add(f==0?"不限制":f+" FPS");
- for(int i=100;i<=150;i+=5)zoom.Items.Add((i/100m).ToString("0.00")+" 倍");
- Put(fps,502,331,138,31,15,true);Put(zoom,502,487,138,31,15,true);
- fps.AccessibleName="高刷帧率";zoom.AccessibleName="单机视距倍数";
- fps.SelectedIndexChanged+=delegate{if(!updating&&fps.SelectedIndex>=0){P.fps=Profile.Rates[fps.SelectedIndex];Try(Persist);}};
- zoom.SelectedIndexChanged+=delegate{if(!updating&&zoom.SelectedIndex>=0){P.zoom=100+5*zoom.SelectedIndex;P.far=P.zoom>100;UpdateUI();Try(Persist);}};
- advanced=B("高级配置",502,387,138,32,Advanced);
- mtOn=L("已启用",590,387,137,32,gold,15,true);mtOn.TextAlign=ContentAlignment.MiddleRight;
- hot=L("Ctrl + Alt + R",502,602,138,27,gold,13,true);hot.TextAlign=ContentAlignment.MiddleCenter;
- Section("游戏增强",652);
- int adjY=684;Line(adjY);
- Put(new SettingIcon(4),25,adjY+10,38,38);
- var adjName=L("RA3 副官",76,adjY+5,393,25,white,15,true);
- var adjDetail=L("随游戏启动自动加载；按当前档位自动选版本",76,adjY+29,415,23,gray,13);
- adjConsole=B("副官控制台",502,adjY+13,138,32,AdjutantConsole);
- adjSw=Put(new Toggle("启用副官"),667,adjY+10,60,38);
- adjSw.CheckedChanged+=delegate{if(updating)return;P.adjutant=adjSw.Checked;UpdateUI();Try(Persist);};
- adjName.Click+=delegate{if(adjSw.Enabled)adjSw.Checked=!adjSw.Checked;};
- tips.SetToolTip(adjSw,"随游戏启动自动加载副官。单机档加载非联机版，联机档加载联机版；关闭后不加载。更改后需应用配置。");
- tips.SetToolTip(adjDetail,"随游戏启动自动加载副官。单机档加载非联机版，联机档加载联机版；关闭后不加载。更改后需应用配置。");
- tips.SetToolTip(adjConsole,"先启动游戏并进入主菜单，再打开与当前已部署版本匹配的副官控制台。");
- Line(748);status=L("",25,751,705,30,gold,13);
- restore=B("还原初始备份",25,783,135,39,Restore);B("插件目录",171,783,105,39,delegate{Process.Start("explorer.exe","\""+Engine.Plugins+"\"");});
- apply=B("应用配置",556,783,174,39,Apply);apply.BackColor=red;apply.FlatAppearance.BorderColor=gold;
- FormClosing+=delegate(object o,FormClosingEventArgs a){if(busy)a.Cancel=true;};
- Shown+=delegate{Try(LoadAll);};
- }
- Form Popup(string title,int height){
-  return new Form{Text=title,Font=Face(14,false),ForeColor=white,BackColor=bg,StartPosition=FormStartPosition.CenterParent,ShowInTaskbar=false,MinimizeBox=false,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog,ClientSize=new Size(S(540),S(height))};
- }
- Button PopButton(Form d,string t,int x,int y,int w,DialogResult r){
-  var b=new Button{Text=t,DialogResult=r,Bounds=new Rectangle(S(x),S(y),S(w),S(36)),FlatStyle=FlatStyle.Flat,ForeColor=white,BackColor=r==DialogResult.OK?red:bg};
-  d.Controls.Add(b);return b;
- }
- bool ConfirmUI(string text){
-  using(var d=Popup("插件文件冲突",408)){
-   d.Controls.Add(new Label{Text=text,Bounds=new Rectangle(S(20),S(16),S(500),S(327)),UseMnemonic=false});
-   d.CancelButton=PopButton(d,"取消",20,355,110,DialogResult.Cancel);
-   PopButton(d,"备份并强制替换",319,355,200,DialogResult.OK);
-   return d.ShowDialog(this)==DialogResult.OK;
-  }
- }
- void Advanced(){
-  using(var d=Popup("CoronaMT 高级配置",367)){
-   var labels=new[]{"TLS 内存分配器","流水线钩子","子系统钩子","多线程碰撞检测","屏外绘制对象剔除"};
-   d.Controls.Add(new Label{Text="以下优化可能影响联机同步。单机固定开启，自定义可调整。",ForeColor=gold,Bounds=new Rectangle(S(18),S(15),S(510),S(35))});
-   var boxes=new CheckBox[5];
-   for(int i=0;i<5;i++){
-    if(mode!=2){
-     d.Controls.Add(new Label{Text=(P.mask&(1<<i))!=0?"已开启":"已关闭",ForeColor=gold,BackColor=bg,TextAlign=ContentAlignment.MiddleLeft,Bounds=new Rectangle(S(20),S(52+i*45),S(62),S(40))});
-     d.Controls.Add(new Label{Text=labels[i]+"    /    "+Engine.Keys[i],UseMnemonic=false,ForeColor=white,BackColor=bg,TextAlign=ContentAlignment.MiddleLeft,Bounds=new Rectangle(S(84),S(52+i*45),S(450),S(40))});
-     continue;
+    internal sealed class Manager : Form {
+        static readonly Color Bg=Color.FromArgb(26,27,31),Card=Color.FromArgb(38,40,46),
+            Raised=Color.FromArgb(49,51,58),Red=Color.FromArgb(164,38,46),White=Palette.Ink,
+            Gold=Palette.Accent,Gray=Palette.Muted,Green=Color.FromArgb(141,213,172);
+        readonly ToolTip tips=new ToolTip();
+        readonly Timer timer=new Timer{Interval=3000};
+        readonly List<Button> needsGame=new List<Button>();
+        readonly string location=Path.Combine(Engine.Config,"Game.v1.json");
+        Profiles book;
+        Deployment game;
+        Catalog catalog;
+        Map applied=new Map();
+        string selected;
+        bool busy,updating;
+        float scale;
+        Panel list,details;
+        Label path,status,summary,count;
+        ChoiceBox profiles;
+        Button apply,restore;
+        Map Current { get { return book.Current; } }
+        int S(int n) {return (int)Math.Round(n*scale);}
+        Font Face(int n,bool bold=false) {
+            return new Font("Microsoft YaHei UI",n*scale,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);
+        }
+        T Add<T>(Control parent,T c,int x,int y,int w,int h,int size=14,bool bold=false) where T:Control {
+            c.Font=Face(size,bold);
+            c.SetBounds(S(x),S(y),S(w),S(h));
+            parent.Controls.Add(c);
+            return c;
+        }
+        Label LabelAt(Control parent,string text,int x,int y,int w,int h,Color color,int size=14,bool bold=false) {
+            return Add(parent,new Label{Text=text,UseMnemonic=false,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,
+                ForeColor=color,BackColor=Color.Transparent},x,y,w,h,size,bold);
+        }
+        Button ButtonAt(Control parent,string text,int x,int y,int w,int h,Action handler,bool primary=false) {
+            var b=Add(parent,new Button{Text=text,FlatStyle=FlatStyle.Flat,ForeColor=White,BackColor=primary?Red:Raised,
+                Cursor=Cursors.Hand,UseMnemonic=false,UseVisualStyleBackColor=false},x,y,w,h,14,primary);
+            b.FlatAppearance.BorderColor=primary?Color.FromArgb(217,86,77):Palette.Edge;
+            b.FlatAppearance.MouseOverBackColor=primary?Color.FromArgb(190,47,53):Color.FromArgb(75,61,59);
+            b.Paint+=delegate(object sender,PaintEventArgs e) {
+                if(b.Enabled) return;
+                e.Graphics.Clear(Raised);
+                TextRenderer.DrawText(e.Graphics,b.Text,b.Font,b.ClientRectangle,Gray,
+                    TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);
+            };
+            b.Click+=delegate {Try(handler);};
+            return b;
+        }
+        Panel Area(int x,int y,int width,int height,bool scroll=false) {
+            return Add(this,new Panel{AutoScroll=scroll,BackColor=Card},x,y,width,height);
+        }
+        void Try(Action task) {
+            try {task();}
+            catch(Exception ex) {Error(ex);}
+        }
+        void Error(Exception e) {
+            Engine.Log(e.ToString());
+            MessageBox.Show(this,e.Message,"操作未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }
+        bool Confirm(string text) {
+            return MessageBox.Show(this,text,Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+        }
+        internal Manager() {
+            AutoScaleMode=AutoScaleMode.None;
+            StartPosition=FormStartPosition.CenterScreen;
+            Text="红警 3  ·  综合插件管理器";
+            FormBorderStyle=FormBorderStyle.FixedSingle;
+            MaximizeBox=false;
+            DoubleBuffered=true;
+            BackColor=Bg; ForeColor=White;
+            Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            var screen=Screen.PrimaryScreen.WorkingArea;
+            using(var g=CreateGraphics()) scale=Math.Min(g.DpiX/96f,Math.Min((screen.Width-26)/1000f,(screen.Height-50)/720f));
+            Font=Face(14);
+            ClientSize=new Size(S(1000),S(720));
+            var banner=Area(0,0,1000,80);
+            banner.Paint+=Banner;
+            ButtonAt(banner,"插件目录",734,22,106,36,delegate {OpenFolder(Engine.Plugins);});
+            ButtonAt(banner,"刷新插件",852,22,122,36,delegate {Reload();status.Text="已刷新插件目录，未执行任何脚本。";});
+            LabelAt(this,"游戏目录",26,94,85,34,Gray,14,true);
+            path=LabelAt(this,"尚未选择游戏目录",118,94,714,34,White);
+            ButtonAt(this,"选择目录",852,94,122,34,Choose);
+            var strip=Area(26,142,948,62);
+            LabelAt(strip,"当前档位",15,12,78,38,Gold,14,true);
+            profiles=Add(strip,new ChoiceBox{AccessibleName="当前档位"},98,14,257,34,15,true);
+            profiles.SelectedIndexChanged+=delegate {
+                if(updating||profiles.SelectedIndex<0) return;
+                Try(delegate {
+                    book.Selected=book.List[profiles.SelectedIndex].Text("id");
+                    book.Save(); Render();
+                    status.Text="已切换档位，点击“应用配置”后生效。";
+                });
+            };
+            ButtonAt(strip,"新建",378,14,72,34,delegate {EditName(0);});
+            ButtonAt(strip,"复制",457,14,72,34,delegate {EditName(1);});
+            ButtonAt(strip,"重命名",536,14,84,34,delegate {EditName(2);});
+            ButtonAt(strip,"导入",648,14,72,34,Import);
+            ButtonAt(strip,"导出",727,14,72,34,Export);
+            ButtonAt(strip,"恢复默认",815,14,116,34,delegate {
+                if(Confirm("恢复此档位默认值？新建档位会清空启用项和设置。")) {book.Reset(); Render();}
+            });
+            LabelAt(this,"插件列表",26,214,120,38,White,17,true);
+            count=LabelAt(this,"",139,215,278,36,Gray,13);
+            LabelAt(this,"插件设置",443,214,155,38,White,17,true);
+            summary=LabelAt(this,"",595,215,377,36,Gray,13);
+            summary.TextAlign=ContentAlignment.MiddleRight;
+            list=Area(26,260,400,355,true);
+            details=Area(442,260,532,355,true);
+            var footer=Area(0,635,1000,85);
+            status=LabelAt(footer,"",26,12,475,61,Gold,13);
+            ButtonAt(footer,"日志",511,21,76,43,delegate {OpenFolder(Path.Combine(Engine.Home,"Logs"));});
+            restore=ButtonAt(footer,"还原初始备份",599,21,151,43,Restore);
+            apply=ButtonAt(footer,"应用配置",770,18,204,49,Apply,true);
+            FormClosing+=delegate(object o,FormClosingEventArgs a) {a.Cancel=busy;};
+            FormClosed+=delegate {timer.Dispose();tips.Dispose();};
+            timer.Tick+=delegate {if(!busy && needsGame.Count!=0) RefreshActions();};
+            Initialize();
+            timer.Start();
+        }
+        void Banner(object sender,PaintEventArgs e) {
+            var g=e.Graphics;g.ScaleTransform(scale,scale);g.SmoothingMode=SmoothingMode.AntiAlias;
+            using(var brush=new LinearGradientBrush(new Rectangle(0,0,1000,80),Color.FromArgb(141,29,37),Color.FromArgb(40,28,35),0f))
+                g.FillRectangle(brush,0,0,1000,80);
+            using(var pen=new Pen(Color.FromArgb(44,Gold))) {
+                for(int n=1;n<=6;n++)g.DrawEllipse(pen,591-23*n,40-23*n,n*46,n*46);
+                g.DrawLine(pen,440,40,720,40);g.DrawLine(pen,591,0,591,80);
+            }
+            var star=Enumerable.Range(0,10).Select(i=>{
+                double a=i*Math.PI/5,r=i%2==0?22:10;
+                return new PointF(49+(float)(r*Math.Sin(a)),40-(float)(r*Math.Cos(a)));
+            }).ToArray();
+            using(var ink=new SolidBrush(Gold))
+            using(var big=new Font("Microsoft YaHei UI",23,FontStyle.Bold,GraphicsUnit.Pixel))
+            using(var small=new Font("Microsoft YaHei UI",12,FontStyle.Regular,GraphicsUnit.Pixel)) {
+                g.FillPolygon(ink,star);g.DrawEllipse(Pens.BurlyWood,22,13,54,54);
+                g.DrawString("红警 3  综合插件管理器",big,Brushes.White,88,10);
+                g.DrawString("RA3  1.12      /      3.0  预览版",small,ink,90,48);
+            }
+        }
+        void OpenFolder(string folder) {
+            Directory.CreateDirectory(folder);
+            Process.Start("explorer.exe",Paths.Quote(folder));
+        }
+        void Initialize() {
+            string last="";
+            if(File.Exists(location)) last=Json.Read(location).Text("data");
+            else {
+                string old=Path.Combine(Engine.Config,"Settings.ini");
+                if(File.Exists(old)) last=File.ReadAllLines(old).Where(l=>l.StartsWith("Data=")).Select(l=>l.Substring(5)).FirstOrDefault();
+            }
+            if(!String.IsNullOrEmpty(last)) {
+                try { Connect(last); } catch(Exception e) {Engine.Log(e.Message);game=null;}
+            }
+            bool steam=false;
+            if(game!=null) {
+                string key=Path.Combine(Engine.Config,Path.GetFileName(game.Tx.Legacy.root)+".edition");
+                steam=File.Exists(key) && File.ReadAllText(key).Trim()=="2";
+            }
+            book=new Profiles(steam);
+            Reload();
+            status.Text=game==null?"选择含 Data 的游戏目录。切换档位不会修改游戏文件。":"配置保存在本机，应用后生效。";
+        }
+        void Connect(string dir) {
+            var engine=new Engine(dir);
+            engine.Confirm=message=>(bool)Invoke(new Func<bool>(()=>Confirm(message)));
+            var next=new Deployment(engine);
+            game=next;
+            path.Text=game.Tx.Game;
+            tips.SetToolTip(path,path.Text);
+        }
+        void Choose() {
+            using(var dlg=new FolderBrowserDialog{Description="请选择游戏根目录或 Data 文件夹",ShowNewFolderButton=false,
+                    SelectedPath=game==null?"":game.Tx.Game}) {
+                if(dlg.ShowDialog(this)!=DialogResult.OK) return;
+                Connect(dlg.SelectedPath);
+                Json.Save(location,new Map{{"data",game.Tx.Legacy.data}});
+                Render();
+                status.Text="已连接。使用魔改 60 帧时，请核对插件设置中的游戏发行版。";
+            }
+        }
+        void EditName(int operation) {
+            using(var dialog=new Form{Text=operation==0?"新建档位":operation==1?"复制档位":"重命名档位",
+                BackColor=Bg,ForeColor=White,StartPosition=FormStartPosition.CenterParent,ShowInTaskbar=false,
+                MinimizeBox=false,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog,ClientSize=new Size(S(390),S(155))}) {
+                LabelAt(dialog,"档位名称",18,10,335,30,Gold);
+                var input=Add(dialog,new TextBox{MaxLength=64,Text=operation==0?"":Current.Text("name")+(operation==1?" 副本":"")},18,45,350,34);
+                var cancel=ButtonAt(dialog,"取消",163,99,92,36,delegate {});
+                cancel.DialogResult=DialogResult.Cancel;
+                var ok=ButtonAt(dialog,"保存",267,99,101,36,delegate {},true);
+                ok.DialogResult=DialogResult.OK;dialog.AcceptButton=ok;dialog.CancelButton=cancel;
+                if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+                string name=input.Text.Trim();
+                Json.Check(name!="" && !name.Any(Char.IsControl),"请输入有效名称");
+                if(operation==2) {Current["name"]=name;book.Save();}
+                else book.Add(operation==0?Profiles.Empty(name):Current,name);
+                Render();
+            }
+        }
+        void Import() {
+            using(var dlg=new OpenFileDialog{Filter="档位文件|*.json"}) {
+                if(dlg.ShowDialog(this)==DialogResult.OK) {book.Import(dlg.FileName);Render();}
+            }
+        }
+        void Export() {
+            using(var dlg=new SaveFileDialog{Filter="档位文件|*.json",FileName="profile.json"}) {
+                if(dlg.ShowDialog(this)==DialogResult.OK) book.Export(dlg.FileName);
+            }
+        }
+        void Reload() {
+            catalog=new Catalog(Engine.Plugins);
+            Render();
+        }
+        void ResetPanel(Panel pane) {
+            pane.AutoScrollPosition=Point.Empty;
+            while(pane.Controls.Count>0) pane.Controls[0].Dispose();
+        }
+        void Render() {
+            updating=true;
+            try {
+                profiles.Items.Clear();
+                foreach(var profile in book.List) profiles.Items.Add(profile.Text("name"));
+                profiles.SelectedIndex=book.List.IndexOf(Current);
+                applied=game==null?new Map():game.Tx.Applied;
+                bool recovery=game!=null && game.Tx.Pending;
+                apply.Enabled=game!=null && !recovery;
+                restore.Text=recovery?"恢复上次现场":"还原初始备份";
+                restore.Enabled=game!=null && (recovery||game.Tx.HasBackup);
+                summary.Text=recovery?"上次切换中断，请先恢复":game==null?"未选择游戏目录":
+                    "已应用  /  "+applied.Text("name",Directory.Exists(game.Tx.Legacy.first)?"旧版配置":"尚未部署");
+                var enabled=catalog.Closure(Current.Strings("enabled"),false);
+                var ids=catalog.All.Keys.Concat(enabled).Concat(applied.Strings("enabled")).Distinct().ToArray();
+                if(selected==null||!ids.Contains(selected)) selected=ids.FirstOrDefault();
+                count.Text=enabled.Count+" 项已选    /    "+catalog.All.Count+" 项可用"+
+                    (catalog.Errors.Count>0?"    /    "+catalog.Errors.Count+" 项异常":"");
+                list.SuspendLayout();
+                int scroll=-list.AutoScrollPosition.Y;
+                ResetPanel(list);
+                int y=0;
+                foreach(string id in ids) {
+                    Plugin p;
+                    catalog.All.TryGetValue(id,out p);
+                    bool active=enabled.Contains(id),installed=applied.Strings("enabled").Contains(id);
+                    var row=Add(list,new Panel{BackColor=id==selected?Color.FromArgb(69,47,47):Card,Cursor=Cursors.Hand},
+                        0,y,375,72);
+                    if(id==selected) LabelAt(row,"",0,7,4,57,Gold).BackColor=Gold;
+                    var icon=Add(row,new SettingIcon(p==null?0:p.Runtime!="none"?2:p.Buttons.Any()?4:p.Doc.ContainsKey("settings")?1:0),
+                        14,17,38,38);
+                    string title=p==null?id:p.Name;
+                    var label=LabelAt(row,title,64,7,240,29,p==null?Palette.Error:White,15,true);
+                    var note=LabelAt(row,(p==null?"不可用":p.Kind+"   ·   v"+p.Version)+"   /   "+
+                        (installed?"已部署":active?"待应用":"未启用"),64,36,238,26,installed?Green:Gray,13);
+                    tips.SetToolTip(label,title+"  /  "+id);
+                    EventHandler pick=delegate {if(selected!=id){selected=id;Render();}};
+                    row.Click+=pick;icon.Click+=pick;label.Click+=pick;note.Click+=pick;
+                    var toggle=Add(row,new Toggle(title){Checked=active,Enabled=p!=null||active},307,18,58,36);
+                    toggle.CheckedChanged+=delegate {
+                        if(updating)return;
+                        bool on=toggle.Checked;
+                        Try(delegate {TogglePlugin(id,on);});
+                        Render();
+                    };
+                    LabelAt(list,"",0,y+72,375,1,Gray).BackColor=Palette.Edge;
+                    y+=73;
+                }
+                foreach(string message in catalog.Errors) {
+                    var problem=LabelAt(list,message,14,y,350,58,Palette.Error,13);
+                    tips.SetToolTip(problem,message);
+                    y+=60;
+                }
+                list.ResumeLayout(true);
+                list.AutoScrollPosition=new Point(0,scroll);
+                RenderDetails();
+            } finally {updating=false;}
+        }
+        void TogglePlugin(string id,bool on) {
+            var set=catalog.Closure(Current.Strings("enabled"),false);
+            if(on) {
+                foreach(string value in catalog.Closure(new[]{id},true)) set.Add(value);
+            } else {
+                var children=set.Where(other=>other!=id && catalog.Closure(new[]{other},false).Contains(id)).ToArray();
+                if(children.Length!=0 && !Confirm("以下插件依赖此项，是否一起停用？\n"+String.Join("、",children)))return;
+                set.ExceptWith(children);
+                set.Remove(id);
+            }
+            Current["enabled"]=set.OrderBy(x=>x,StringComparer.Ordinal).ToArray();
+            book.Save();
+            selected=id;
+            status.Text="档位已保存，应用后生效。";
+        }
+        void RenderDetails() {
+            needsGame.Clear();
+            ResetPanel(details);
+            if(selected==null) {
+                LabelAt(details,"未发现插件",22,16,452,40,White,18,true);
+                LabelAt(details,"将带有 plugin.json 的插件文件夹放入插件目录，再点击刷新。",22,68,455,65,Gray);
+                return;
+            }
+            string id=selected;
+            Plugin p;
+            catalog.All.TryGetValue(id,out p);
+            int y=12;
+            LabelAt(details,p==null?id:p.Name,20,y,466,32,Gold,18,true);
+            y+=36;
+            string subtitle=p==null?"插件源文件缺失或清单无效，可关闭该项后重新应用":
+                (p.Static?"应用配置时部署":"")+(p.Static&&p.Runtime!="none"?"  ·  ":"")+
+                (p.Runtime=="early"?"游戏启动前执行":p.Runtime=="late"?"游戏启动后执行":"");
+            LabelAt(details,subtitle,21,y,466,24,Gray,13);
+            y+=34;
+            var saved=Current.Child("settings");
+            if(p!=null) {
+                try {
+                    var values=p.Settings(saved.Child(id));
+                    foreach(var field in p.Doc.Child("settings")) {
+                        string key=field.Key;
+                        Map spec=(Map)field.Value;
+                        string title=spec.Text("label");
+                        var name=LabelAt(details,title,21,y,240,34,White);
+                        tips.SetToolTip(name,title);
+                        Action<object> put=value=>{
+                            if(updating)return;
+                            values[key]=value;
+                            saved[id]=values;
+                            Try(book.Save);
+                            status.Text="设置已保存，应用后生效。";
+                        };
+                        if(spec.Text("type")=="boolean") {
+                            var toggle=Add(details,new Toggle(title){Checked=(bool)values[key]},434,y,56,34);
+                            toggle.CheckedChanged+=delegate {put(toggle.Checked);};
+                        } else if(spec.Text("type")=="enum") {
+                            var box=Add(details,new ChoiceBox{AccessibleName=title},266,y+1,224,32);
+                            box.Items.AddRange(spec.Items("options"));
+                            box.SelectedItem=values[key];
+                            box.SelectedIndexChanged+=delegate {if(box.SelectedItem!=null)put(box.SelectedItem);};
+                        } else {
+                            var number=Add(details,new NumericUpDown{AccessibleName=title,Minimum=spec.Number("min"),Maximum=spec.Number("max"),
+                                Increment=spec.Number("step",1),Value=values.Number(key),BackColor=Bg,ForeColor=White,BorderStyle=BorderStyle.FixedSingle},
+                                266,y+2,224,31,15);
+                            number.ValueChanged+=delegate {
+                                int n=(int)number.Value,min=spec.Number("min"),step=spec.Number("step",1);
+                                if(((long)n-min)%step==0) put(n);
+                            };
+                            number.Leave+=delegate {number.Value=values.Number(key);};
+                        }
+                        y+=43;
+                    }
+                    if(p.Dependencies.Any() || p.Doc.ContainsKey("conflicts")) {
+                        var info=String.Join("    ",new[]{
+                            p.Dependencies.Any()?"依赖  "+String.Join("、",p.Dependencies.Select(e=>e.Text("id"))):"",
+                            p.Doc.ContainsKey("conflicts")?"互斥  "+String.Join("、",p.Doc.Strings("conflicts")):""}.Where(v=>v!=""));
+                        tips.SetToolTip(LabelAt(details,info,21,y,464,27,Gray,13),info);
+                        y+=32;
+                    }
+                } catch(Exception e) {
+                    LabelAt(details,e.Message,21,y,445,50,Palette.Error);
+                    ButtonAt(details,"重置此插件",21,y+52,131,34,delegate {saved.Remove(id);book.Save();Render();});
+                    y+=99;
+                }
+            }
+            var frozen=applied.Rows("retained").FirstOrDefault(row=>row.Text("id")==id);
+            Plugin active=null;
+            if(frozen!=null && game!=null) {
+                try {active=game.Snapshot(applied,frozen);}
+                catch(Exception e) {LabelAt(details,e.Message,21,y,455,48,Palette.Error);y+=52;}
+            }
+            var displayed=active??p;
+            if(displayed==null)return;
+            foreach(var button in displayed.Buttons) {
+                string action=button.Text("action");
+                var b=ButtonAt(details,button.Text("label"),21,y,147,35,delegate {Operate(id,action);});
+                b.Enabled=active!=null && !game.Tx.Pending;
+                if(b.Enabled && button.Flag("requiresGame")) needsGame.Add(b);
+                LabelAt(details,active==null?"应用配置后可用":button.Flag("requiresGame")?"进入游戏主菜单后可用":"已应用版本 "+active.Version,
+                    183,y,302,35,Gray,13);
+                y+=43;
+            }
+            if(displayed.Life.Flag("status")) ButtonAt(details,"检查状态",21,y,147,35,delegate {Operate(id,null);}).Enabled=active!=null && !game.Tx.Pending;
+            RefreshActions();
+        }
+        void RefreshActions() {
+            if(needsGame.Count==0) return;
+            bool running=game!=null && Deployment.GamePid(game.Tx.Game).HasValue;
+            foreach(var button in needsGame) button.Enabled=running;
+        }
+        void Operate(string id,string action) {
+            Work("正在调用已部署的插件…",()=>game.Operate(id,action));
+        }
+        void Apply() {
+            var plan=new Plan(catalog,Current,game.Tx.Game);
+            if(plan.Values.ContainsKey("game60fps") && !Confirm("将使用 "+
+                (plan.Values["game60fps"].Text("edition")=="Steam"?"Steam 版":"标准零售版")+
+                " 60 帧文件。请确认游戏发行版匹配，或取消并在插件设置中修改。"))return;
+            if(plan.UsesRuntime && !Confirm("此档位含启动任务。管理器将备份原 RA3.exe，并部署启动器和运行资源。确定应用？"))return;
+            book.Save();
+            Work("正在校验文件并应用配置，请勿启动游戏…",delegate {
+                game.Apply(plan);
+                return "已应用  /  "+plan.Name+"    ·    "+plan.Plugins.Count+" 项插件";
+            });
+        }
+        void Restore() {
+            bool pending=game.Tx.Pending;
+            if(!Confirm(pending?"恢复上次中断前的状态？":"还原原始文件和启动器？已保存的档位不会删除。")) return;
+            Work("正在检查和恢复备份…",delegate {
+                if(pending)game.Tx.Recover();else game.Apply(null);
+                return "恢复完成，已保留档位设置。";
+            });
+        }
+        void Work(string text,Func<string> task) {
+            busy=true; Enabled=false; UseWaitCursor=true; status.Text=text;
+            var worker=new BackgroundWorker();
+            worker.DoWork+=delegate(object sender,DoWorkEventArgs e){e.Result=task();};
+            worker.RunWorkerCompleted+=delegate(object sender,RunWorkerCompletedEventArgs e) {
+                busy=false; Enabled=true; UseWaitCursor=false;
+                worker.Dispose();
+                Try(Render);
+                if(e.Error is OperationCanceledException)status.Text="已取消操作。";
+                else if(e.Error!=null) {status.Text="操作未完成，请查看日志。";Error(e.Error);}
+                else {status.Text=(string)e.Result;tips.SetToolTip(status,status.Text);}
+            };
+            worker.RunWorkerAsync();
+        }
+
+        [STAThread] static void Main() {
+            bool owns;
+            using(var gate=new System.Threading.Mutex(true,@"Local\RA3LocalManagerV2",out owns)) {
+                if(!owns){MessageBox.Show("管理器已打开。");return;}
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                try {Application.Run(new Manager());}
+                catch(Exception e) {Engine.Log(e.ToString());MessageBox.Show(e.Message,"启动管理器失败");}
+            }
+        }
     }
-    boxes[i]=new CheckBox{Text=labels[i]+"    /    "+Engine.Keys[i],ForeColor=white,BackColor=bg,UseMnemonic=false,Checked=(P.mask&(1<<i))!=0,Bounds=new Rectangle(S(22),S(52+i*45),S(505),S(40))};
-    d.Controls.Add(boxes[i]);
-   }
-   var edit=PopButton(d,"编辑基础 INI",18,309,150,DialogResult.None);
-   edit.Click+=delegate{Try(delegate{Process.Start("notepad.exe","\""+Path.Combine(Engine.Plugins,"CoronaMT","CoronaMT.ini")+"\"");});};
-   d.CancelButton=PopButton(d,"取消",294,309,105,DialogResult.Cancel);
-   PopButton(d,"确定",412,309,105,DialogResult.OK);
-   if(d.ShowDialog(this)==DialogResult.OK&&mode==2){P.mask=0;for(int i=0;i<5;i++)if(boxes[i].Checked)P.mask|=1<<i;UpdateUI();Persist();}
-  }
- }
- void LayoutMode(){
-  bool net=mode==1;
-  SuspendLayout();
-  foreach(var item in positions){
-   Control c=item.Key;int y=item.Value;
-   bool hide=net&&((y>=258&&y<316)||(y>=432&&y<652)||c==sw[1]||c==sw[2]||c==advanced);
-   c.Visible=!hide&&(c!=mtOn||net);
-   c.Top=S(y+(y>=225?42:0)-(net?(y>=652?278:y>=316?58:0):0));
-  }
-  fps.Left=S(net?590:502);
-   ClientSize=new Size(S(756),S(net?602:880));
-  if(Visible&&Bottom>Screen.FromControl(this).WorkingArea.Bottom)Top=Math.Max(Screen.FromControl(this).WorkingArea.Top,Screen.FromControl(this).WorkingArea.Bottom-Height);
-  ResumeLayout();
- }
- void UpdateUI(){
-  updating=true;LayoutMode();
-  edition.Enabled=game!=null;
-  modDesc.Text=edition.SelectedIndex>0?edition.Text+" · 独立 60 帧游戏文件":"请先选择游戏版本";
-  mtDesc.Text=!P.mt?"已关闭":mode==1?"联机时关闭可能影响同步的 5 项额外优化":"可能影响联机同步的优化已开 "+Enumerable.Range(0,5).Count(i=>(P.mask&(1<<i))!=0)+" / 5 项";
-  advanced.Enabled=P.mt;
-  for(int i=0;i<3;i++){tabs[i].BackColor=i==mode?red:Color.FromArgb(45,46,50);tabs[i].FlatAppearance.BorderColor=i==mode?gold:Palette.Edge;}
-  for(int i=0;i<6;i++){sw[i].Checked=P.Flags[i];sw[i].Enabled=mode==2&&(i!=4||P.far);}
-  fps.Enabled=P.high;fps.SelectedIndex=Array.IndexOf(Profile.Rates,P.fps);
-  zoom.Enabled=mode==0||mode==2&&P.far;zoom.SelectedIndex=P.far?(P.zoom-100)/5:0;
-  hot.ForeColor=P.repair?gold:gray;adjSw.Checked=P.adjutant;updating=false;
-  bool rec=game!=null&&game.Recovering;
-  apply.Enabled=game!=null&&edition.SelectedIndex>0&&!rec;apply.Text="应用"+Profile.Titles[mode]+"配置";
-  restore.Text=rec?"恢复上次现场":"还原初始备份";restore.Enabled=game!=null&&(rec||Directory.Exists(game.first));
-  info.Text=game==null?"请选择目录":rec?"切换未完成":edition.SelectedIndex<1?"请指定游戏版本":"已选择  RA3 1.12";
- }
- void Persist(){
-  for(int i=0;i<3;i++)Engine.Save(ini(i),"Profile="+modes[i].Encode());
-  Engine.Save(settings,"Mode="+mode+"\r\nData="+(game==null?"":game.data));
- }
- void LoadAll(){
-  Directory.CreateDirectory(Engine.Config);string d="";
-  for(int i=0;i<3;i++)if(File.Exists(ini(i))){try{var q=Profile.Decode(File.ReadAllText(ini(i)).Substring(8));if(q.mode==i)modes[i]=q;}catch{Engine.Log("Invalid profile "+i);}}
-  if(File.Exists(settings))foreach(var l in File.ReadAllLines(settings)){if(l.StartsWith("Data="))d=l.Substring(5);if(l.StartsWith("Mode="))int.TryParse(l.Substring(5),out mode);}
-  if(mode<0||mode>2)mode=0;UpdateUI();status.Text="尚未选择目录。切换页签不会更改游戏文件。";
-  if(d.Length==0)Pick();else Connect(d);
- }
- void Pick(){using(var dlg=new FolderBrowserDialog{Description="请选择红警 3 根目录或 Data 目录",ShowNewFolderButton=false,SelectedPath=game==null?"":game.data})if(dlg.ShowDialog(this)==DialogResult.OK)Connect(dlg.SelectedPath);}
- void Connect(string d){var next=new Engine(d);game=next;game.Confirm=msg=>(bool)Invoke(new Func<bool>(()=>ConfirmUI(msg)));
- int v=0;if(File.Exists(EditionPath))int.TryParse(File.ReadAllText(EditionPath),out v);
- updating=true;edition.SelectedIndex=v==1||v==2?v:0;updating=false;path.Text=game.data;tips.SetToolTip(path,game.data);UpdateUI();Persist();Run(null);}
- bool Ask(string s){return MessageBox.Show(this,s,Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
- void Restore(){bool rec=game.Recovering;if(Ask(rec?"恢复到上次操作之前的状态？":"将还原首次接管此目录时的文件和配置，确定继续？"))Run(delegate{if(rec)game.Recover();else game.Apply(null,null);});}
- void Apply(){
-  P.steam=edition.SelectedIndex==2;string sha=P.high?Engine.Hash(Engine.Read(Engine.Exe())):"";
-  if(P.high&&sha!=Engine.Tool&&!Ask("检测到替换过的第三方 EXE，将调用它处理原版副本。仅在信任其来源时继续。\n"+Engine.Exe()+"\nSHA256 "+sha))return;
-  Persist();Run(delegate{game.Apply(P,sha);});
- }
- void AdjutantConsole(){
-  if(game==null)throw new IOException("请先选择游戏目录。");
-  if(!Engine.Running())throw new IOException("请先启动游戏并进入主菜单，再打开副官控制台。\n副官会随游戏启动自动加载，不需要再手动注入。");
-  string variant=game.AdjutantVariant();
-  if(variant==null)throw new IOException("当前游戏目录没有部署副官，或副官未启用。\n请先勾选“启用副官”并应用配置。");
-  string launcher=Path.Combine(Engine.Plugins,"Adjutant",variant,"adjutant_launcher.exe");
-  if(!File.Exists(launcher))throw new IOException("缺少副官控制台 "+launcher);
-  Process.Start(new ProcessStartInfo(launcher){WorkingDirectory=Path.GetDirectoryName(launcher),UseShellExecute=true});
- }
- void Run(Action work){
-  busy=true;Enabled=false;UseWaitCursor=true;status.Text=work==null?"正在核对当前文件…":"正在备份并校验文件，请勿启动游戏…";
-  var bgw=new BackgroundWorker();bgw.DoWork+=delegate(object o,DoWorkEventArgs a){if(work!=null)work();a.Result=game.Status();};
-  bgw.RunWorkerCompleted+=delegate(object o,RunWorkerCompletedEventArgs a){
-   busy=false;Enabled=true;UseWaitCursor=false;UpdateUI();
-   if(a.Error is OperationCanceledException)status.Text="已取消，未更改游戏文件。";else if(a.Error!=null){status.Text="操作未完成，请查看提示。";Error(a.Error);}
-   else{status.Text="当前环境   /   "+a.Result+"     ·     更改选项后请点应用配置";Engine.Log(game.data+" "+a.Result);}
-   bgw.Dispose();};bgw.RunWorkerAsync();
- }
- [STAThread] static void Main(){bool owns;using(var gate=new Mutex(true,@"Local\RA3LocalManagerV2",out owns)){
- if(!owns){MessageBox.Show("管理器已打开。");return;}Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new Manager());}}
-}
 }

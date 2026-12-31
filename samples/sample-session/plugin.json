@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "sample-session",
+  "name": "示例 · 会话记录",
+  "version": "1.0.0",
+  "lifecycle": {
+    "static": false,
+    "runtime": "late",
+    "onExit": true
+  },
+  "connector": {
+    "command": [
+      "connector.cmd"
+    ],
+    "timeoutMs": 5000
+  },
+  "dependencies": [
+    {
+      "id": "sample-check",
+      "forStage": "late",
+      "requiresStage": "early",
+      "minVersion": "1.0.0"
+    }
+  ]
+}

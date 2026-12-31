@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "id": "coronamt",
+  "name": "CoronaMT 性能优化",
+  "version": "1.0.0",
+  "lifecycle": {
+    "static": true,
+    "runtime": "none"
+  },
+  "connector": {
+    "command": [
+      "connector.cmd"
+    ],
+    "timeoutMs": 30000
+  },
+  "resources": [
+    "PackAdapter.exe",
+    "Plugins/CoronaMT/CoronaMT.dll",
+    "Plugins/CoronaMT/CoronaMT.ini",
+    "Plugins/CoronaMT/winmm.dll"
+  ],
+  "claims": [
+    {
+      "target": "Data/CoronaMT.dll"
+    },
+    {
+      "target": "Data/CoronaMT.ini"
+    },
+    {
+      "target": "Data/winmm.dll"
+    }
+  ],
+  "settings": {
+    "enable-tls-allocator": {
+      "label": "TLS 内存分配器",
+      "type": "boolean",
+      "default": false
+    },
+    "enable-pipeline-hooks": {
+      "label": "流水线钩子",
+      "type": "boolean",
+      "default": false
+    },
+    "enable-subsystem-hooks": {
+      "label": "子系统钩子",
+      "type": "boolean",
+      "default": false
+    },
+    "enable-mt-collision": {
+      "label": "多线程碰撞检测",
+      "type": "boolean",
+      "default": false
+    },
+    "enable-offscreen-drawable-cull": {
+      "label": "屏外绘制剔除",
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

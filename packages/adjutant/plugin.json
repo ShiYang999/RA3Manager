@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "id": "adjutant",
+  "name": "RA3 副官与单机辅助",
+  "version": "1.0.0",
+  "lifecycle": {
+    "static": true,
+    "runtime": "none"
+  },
+  "connector": {
+    "command": [
+      "connector.cmd"
+    ],
+    "timeoutMs": 30000
+  },
+  "resources": [
+    "PackAdapter.exe",
+    "Plugins/SinglePlayerTools/CnCFpsUnlocker.dll",
+    "Plugins/SinglePlayerTools/RA3Local.ini",
+    "Plugins/SinglePlayerTools/d3d9.dll",
+    "Plugins/Adjutant/Single/CnCFpsUnlocker.dll",
+    "Plugins/Adjutant/Single/adjutant_launcher.exe",
+    "Plugins/Adjutant/Online/CnCFpsUnlocker.dll",
+    "Plugins/Adjutant/Online/adjutant_launcher.exe"
+  ],
+  "claims": [
+    {
+      "target": "Data/CnCFpsUnlocker.dll"
+    },
+    {
+      "target": "Data/RA3Local.ini"
+    },
+    {
+      "target": "Data/d3d9.dll"
+    }
+  ],
+  "settings": {
+    "variant": {
+      "label": "副官版本（Off 只启用辅助）",
+      "type": "enum",
+      "default": "Single",
+      "options": [
+        "Single",
+        "Online",
+        "Off"
+      ]
+    },
+    "zoom": {
+      "label": "视距百分比",
+      "type": "integer",
+      "min": 100,
+      "max": 150,
+      "step": 5,
+      "default": 100
+    },
+    "autozoom": {
+      "label": "开局自动拉远",
+      "type": "boolean",
+      "default": false
+    },
+    "autorepair": {
+      "label": "自动维修建筑",
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "ui": {
+    "buttons": [
+      {
+        "label": "监视器",
+        "action": "monitor",
+        "requiresGame": true
+      }
+    ]
+  }
+}

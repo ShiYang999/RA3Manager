@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "report",
+  "name": "会话报告",
+  "version": "1.0.0",
+  "lifecycle": {"static": true, "runtime": "late", "onExit": true},
+  "connector": {"command": ["connector.cmd"], "timeoutMs": 30000},
+  "claims": [{"target": "Data/Report.ini"}],
+  "dependencies": [{"id": "preflight", "forStage": "late", "requiresStage": "early"}],
+  "settings": {"enabled": {"label": "记录本局", "type": "boolean", "default": true}}
+}

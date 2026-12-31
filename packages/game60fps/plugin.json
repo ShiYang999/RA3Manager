@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "game60fps",
+  "name": "魔改 60 帧",
+  "version": "1.0.0",
+  "lifecycle": {
+    "static": true,
+    "runtime": "none"
+  },
+  "connector": {
+    "command": [
+      "connector.cmd"
+    ],
+    "timeoutMs": 30000
+  },
+  "resources": [
+    "PackAdapter.exe",
+    "Plugins/Game60FPS/Standard/ra3_1.12.game",
+    "Plugins/Game60FPS/Steam/ra3_1.12.game"
+  ],
+  "claims": [
+    {
+      "target": "Data/ra3_1.12.game"
+    }
+  ],
+  "settings": {
+    "edition": {
+      "label": "游戏发行版",
+      "type": "enum",
+      "default": "Standard",
+      "options": [
+        "Standard",
+        "Steam"
+      ]
+    }
+  },
+  "conflicts": [
+    "disengage"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "callId": "call-4",
+  "profileId": "profile-1",
+  "pluginId": "adjutant",
+  "pluginVersion": "1.0.0",
+  "pluginDir": "C:\\Manager\\Applied\\apply-42\\Plugins\\adjutant",
+  "gameDir": "C:\\Games\\Red Alert 3",
+  "settings": {"variant": "Single", "zoom": 100, "autozoom": false, "autorepair": false},
+  "operation": "action",
+  "actionId": "monitor",
+  "gamePid": 4321
+}

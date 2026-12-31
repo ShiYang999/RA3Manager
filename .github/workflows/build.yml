@@ -18,19 +18,20 @@ jobs:
       - name: Build manager
         shell: cmd
         run: call code\build.cmd
-      - name: Run profile tests
+      - name: Run protocol and platform tests
         shell: pwsh
-        run: |
-          & "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" /nologo /codepage:65001 /r:System.Core.dll /out:ProfileTests.exe code\Engine.cs code\ProfileTests.cs
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          .\ProfileTests.exe
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+        run: ./Test.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: RA3Manager-Windows
           if-no-files-found: error
           path: |
             code/RA3Manager.exe
+            code/ConnectorRunner.exe
+            code/ExecutorHost.exe
+            code/PackAdapter.exe
+            samples/
+            Getting-started.md
             README.md
             LICENSE
 
@@ -58,8 +59,28 @@ jobs:
           gh release download v2.2.0 -R "$GITHUB_REPOSITORY" -p RA3Manager-v2.2.0-Full.zip
           echo 'e97efb28fa6a7cdb3cdfcd7c935f4d2d6fdada500d1f55f9f2b390f4212b2936  RA3Manager-v2.2.0-Full.zip' | sha256sum -c -
           unzip -q RA3Manager-v2.2.0-Full.zip -d stage
-          cp dist/code/RA3Manager.exe README.md LICENSE stage/RA3Manager/
-          cp defaults/*.ini stage/RA3Manager/Config/
-          sed -i "s/2[.]2[.]0/${VERSION#v}/g" stage/RA3Manager/使用说明.txt
-          (cd stage && zip -qr "../RA3Manager-$VERSION-Full.zip" RA3Manager)
+          # Repackage the verified legacy inputs in v1 layout. The native
+          # Executor is built separately from the matching RA3Bar checkout.
+          mkdir -p release/RA3Manager/Plugins
+          cp dist/code/*.exe README.md Getting-started.md LICENSE release/RA3Manager/
+          cp -R samples release/RA3Manager/
+          python3 - <<'PY'
+          import json, pathlib, shutil
+          legacy = pathlib.Path('stage/RA3Manager')
+          for manifest in pathlib.Path('packages').glob('*/plugin.json'):
+              spec = json.loads(manifest.read_text(encoding='utf-8'))
+              dst = pathlib.Path('release/RA3Manager/Plugins') / spec['id']
+              dst.mkdir()
+              shutil.copy(manifest, dst)
+              shutil.copy('packages/connector.cmd', dst)
+              for key in spec['resources']:
+                  src = legacy / key
+                  if key == 'PackAdapter.exe':
+                      src = pathlib.Path('dist/code/PackAdapter.exe')
+                  elif key.endswith('.game'):
+                      src, = src.parent.glob('ra3_1.12.game*')
+                  (dst / key).parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy(src, dst / key)
+          PY
+          (cd release && zip -qr "../RA3Manager-$VERSION-Full.zip" RA3Manager)
           gh release create "$VERSION" "RA3Manager-$VERSION-Full.zip" --repo "$GITHUB_REPOSITORY" --verify-tag --title "RA3Manager $VERSION" --generate-notes

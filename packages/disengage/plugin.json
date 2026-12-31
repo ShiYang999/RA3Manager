@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "id": "disengage",
+  "name": "小琪原生高刷",
+  "version": "1.0.0",
+  "lifecycle": {
+    "static": true,
+    "runtime": "none"
+  },
+  "connector": {
+    "command": [
+      "connector.cmd"
+    ],
+    "timeoutMs": 30000
+  },
+  "resources": [
+    "PackAdapter.exe",
+    "Plugins/GameOriginal/ra3_1.12.game",
+    "Plugins/Disengage/RA3Frame112.dll",
+    "Plugins/Disengage/RA3Frame112.patcher-owner",
+    "Plugins/Disengage/1.6.1.delta",
+    "Plugins/Disengage/RA3 Disengage 1.6.1.exe"
+  ],
+  "claims": [
+    {
+      "target": "Data/ra3_1.12.game"
+    },
+    {
+      "target": "Data/RA3Frame112.dll"
+    },
+    {
+      "target": "Data/RA3Frame112.patcher-owner"
+    }
+  ],
+  "settings": {
+    "fps": {
+      "label": "帧率上限（0 为不限）",
+      "type": "enum",
+      "default": "0",
+      "options": [
+        "0",
+        "60",
+        "90",
+        "120",
+        "144"
+      ]
+    }
+  },
+  "conflicts": [
+    "game60fps"
+  ]
+}

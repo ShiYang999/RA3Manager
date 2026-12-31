@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "callId": "call-2",
+  "profileId": "profile-1",
+  "pluginId": "preflight",
+  "pluginVersion": "1.0.0",
+  "pluginDir": "C:\\Games\\Red Alert 3\\RA3Runtime\\Plugins\\preflight",
+  "gameDir": "C:\\Games\\Red Alert 3",
+  "settings": {},
+  "operation": "enable",
+  "stage": "early",
+  "sessionId": "session-7",
+  "launch": {"gameFile": "C:\\Games\\Red Alert 3\\Data\\ra3_1.12.game", "arguments": "-win"}
+}

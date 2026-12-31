@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "adjutant",
+  "name": "RA3 副官",
+  "version": "1.0.0",
+  "lifecycle": {"static": true, "runtime": "none"},
+  "connector": {"command": ["connector.cmd"], "timeoutMs": 30000},
+  "resources": [
+    "payload/Single/CnCFpsUnlocker.dll",
+    "payload/Single/adjutant_launcher.exe",
+    "payload/Online/CnCFpsUnlocker.dll",
+    "payload/Online/adjutant_launcher.exe",
+    "payload/d3d9.dll",
+    "payload/RA3Local.ini"
+  ],
+  "claims": [
+    {"target": "Data/CnCFpsUnlocker.dll"},
+    {"target": "Data/RA3Local.ini"},
+    {"target": "Data/d3d9.dll"}
+  ],
+  "settings": {
+    "variant": {"label": "副官版本", "type": "enum", "options": ["Single", "Online"], "default": "Single"},
+    "zoom": {"label": "视距百分比", "type": "integer", "min": 100, "max": 150, "step": 5, "default": 100},
+    "autozoom": {"label": "开局拉远", "type": "boolean", "default": false},
+    "autorepair": {"label": "自动修理", "type": "boolean", "default": false}
+  },
+  "ui": {"buttons": [{"label": "监视器", "action": "monitor", "requiresGame": true}]}
+}

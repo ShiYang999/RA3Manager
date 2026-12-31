@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "deploymentId": "apply-42",
+  "profileId": "profile-1",
+  "early": [{"id": "preflight", "version": "1.0.0", "settings": {}, "requires": []}],
+  "late": [
+    {
+      "id": "report",
+      "version": "1.0.0",
+      "settings": {"enabled": true},
+      "requires": ["preflight"]
+    }
+  ]
+}

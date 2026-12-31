@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "callId": "call-1",
+  "profileId": "profile-1",
+  "pluginId": "report",
+  "pluginVersion": "1.0.0",
+  "pluginDir": "C:\\Manager\\Plugins\\report",
+  "gameDir": "C:\\Games\\Red Alert 3",
+  "settings": {"enabled": true},
+  "operation": "enable",
+  "stage": "static",
+  "stagingDir": "C:\\Manager\\Transactions\\apply-42\\report"
+}

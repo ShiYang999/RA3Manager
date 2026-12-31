@@ -51,7 +51,7 @@ public class Engine {
  public static byte[] Read(string f){Safe(f);Require(!Directory.Exists(f),"存在同名目录 "+f);if(!File.Exists(f))return null;Require(new FileInfo(f).Length<67108864,"文件过大 "+f);return File.ReadAllBytes(f);}
  public static void Atomic(string p,byte[] b){
   Safe(p);if(b==null){File.Delete(p);return;}
-  Directory.CreateDirectory(Path.GetDirectoryName(p));string tmp=p+"."+Guid.NewGuid().ToString("N")+".tmp";
+  Directory.CreateDirectory(Path.GetDirectoryName(p));string tmp=Path.Combine(Path.GetDirectoryName(p),Guid.NewGuid().ToString("N")+".tmp");
   Exception last=null;
   try{
    for(int attempt=0;attempt<5;attempt++){
@@ -115,7 +115,7 @@ public class Engine {
   if(fps!=0){Encoding.ASCII.GetBytes("R3CAP1\0\0").CopyTo(b,end);BitConverter.GetBytes(fps).CopyTo(b,end+8);BitConverter.GetBytes(~fps).CopyTo(b,end+12);BitConverter.GetBytes(size+16).CopyTo(b,h+8);}
   return b;
  }
- static void High(byte[][] a,int fps,string approved){
+ internal static void High(byte[][] a,int fps,string approved){
   string exe=Exe(),sha=Hash(Read(exe));Require(sha==approved,"补丁程序已变化，请重新确认。");
   if(sha==Tool){
    var delta=Asset("Disengage","1.6.1.delta");Require(delta.Length==9442,"高刷差异文件损坏");
@@ -138,13 +138,14 @@ public class Engine {
  public static byte[][] Plan(Profile p,string approved){
   p.Check();var a=new byte[Names.Length][];a[0]=Base(p.mod,p.steam);if(p.high)High(a,p.fps,approved);
   if(p.mt){for(int i=3;i<=5;i++)a[i]=Asset("CoronaMT",Names[i]);a[4]=Tune(a[4],p.mask);}
-  if(p.far||p.repair||p.adjutant){
+  if(p.far||p.repair||p.adjutant)LocalFiles(a,p);
+  return a;
+ }
+ internal static void LocalFiles(byte[][] a,Profile p){
    string variant=Path.Combine("Adjutant",p.mode==1?"Online":"Single");
    a[6]=p.adjutant?Asset(variant,Names[6]):Asset("SinglePlayerTools",Names[6]);a[8]=Asset("SinglePlayerTools",Names[8]);
    var lines=Encoding.UTF8.GetString(Asset("SinglePlayerTools",Names[7])).TrimStart(new[]{'\ufeff'}).Split(new[]{'\n'}).Where(l=>!new[]{"zoom","autozoom","autorepair"}.Contains(l.Split(new[]{'='})[0].Trim().ToLowerInvariant())).Select(l=>l.TrimEnd(new[]{'\r'}));
    a[7]=Encoding.UTF8.GetBytes(String.Join("\r\n",lines)+"\r\nzoom="+((p.far?p.zoom:100)/100m).ToString("0.00",CultureInfo.InvariantCulture)+"\r\nautozoom="+(p.far&&p.auto?1:0)+"\r\nautorepair="+(p.repair?1:0)+"\r\n");
-  }
-  return a;
  }
  byte[][] Current(){Safe(data);return Names.Select(n=>Read(Path.Combine(data,n))).ToArray();}
  static string Sig(byte[][] a){return String.Join("|",a.Select(Hash));}
@@ -153,7 +154,7 @@ public class Engine {
   for(int i=0;i<a.Length;i++)if(a[i]!=null)Atomic(Path.Combine(tmp,Names[i]),a[i]);
   Save(Path.Combine(tmp,"manifest.txt"),Sig(a)+"\n"+label);Directory.Move(tmp,dest);
  }
- byte[][] Load(string folder,out string label){
+ internal byte[][] Load(string folder,out string label){
   Safe(folder);var m=File.ReadAllText(Path.Combine(folder,"manifest.txt")).Split(new[]{'\n'},2);
   var a=Names.Select(n=>Read(Path.Combine(folder,n))).ToArray();
   Require(a[0]!=null&&Sig(a)==m[0],"备份不完整或被改动，已停止。");label=m[1];return a;
@@ -181,7 +182,7 @@ public class Engine {
   return false;
  }
  static void Idle(){Require(!Running(),"请退出红警 3 后再切换。");}
- static void Initial(byte[][] a){
+ internal static void Initial(byte[][] a){
   // The existing game is backup material only. Never patch it in place.
   var b=a[0];
   Require(b!=null && b.Length>=256 && b[0]==77 && b[1]==90,"原文件不是有效的 Windows 游戏程序，未更改。");

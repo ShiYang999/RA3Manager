@@ -1,0 +1,86 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Diagnostics;
+using System.Threading;
+using System.Windows.Forms;
+using System.IO.Compression;
+using ConnectorGenerator;
+
+class Smoke {
+    static void Assert(bool condition,string message) {
+        if(!condition)throw new Exception(message);
+        Console.WriteLine("PASS "+message);
+    }
+    static Process Launch(string file,string arg) {
+        return Process.Start(new ProcessStartInfo(file,"\""+arg+"\"") {WorkingDirectory=Path.GetDirectoryName(file),UseShellExecute=false,CreateNoWindow=true});
+    }
+    [STAThread] static int Main() {
+        Console.OutputEncoding=Encoding.UTF8;
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        string home=AppDomain.CurrentDomain.BaseDirectory;
+        string root=Path.Combine(home,"模拟 01");
+        string game=Path.Combine(root,"Game"),data=Path.Combine(game,"Data"),p=Path.Combine(root,"Plugin");
+        string output=Path.Combine(home,"Reports");
+        string exe=Path.Combine(p,"DemoPlugin.exe");
+        try {
+            Directory.CreateDirectory(data);
+            Directory.CreateDirectory(Path.Combine(p,"payload"));
+            File.Copy(Path.Combine(home,"Mock.exe"),exe);
+            File.Copy(Path.Combine(home,"Mock.exe"),Path.Combine(data,"ra3_1.12.game"));
+            foreach(string dest in new[]{p,data})File.Copy(Path.Combine(home,"DemoLibrary.dll"),Path.Combine(dest,"DemoLibrary.dll"));
+            if(File.Exists(Path.Combine(home,"NativeDemo.dll")))File.Copy(Path.Combine(home,"NativeDemo.dll"),Path.Combine(data,"NativeDemo.dll"));
+            File.WriteAllText(Path.Combine(p,"payload","Rules.ini"),"[Rules]\r\nDifficulty=2\r\n");
+            string ini=Path.Combine(data,"Options.ini");
+            File.WriteAllText(ini,"[Example]\r\nenabled=0\r\nsecret=OLD_PRIVATE_VALUE\r\n");
+            var opt=new Options{Game=game,Plugin=exe,Output=output};
+            using(var rec=new Recorder(opt)) {
+                rec.Start();
+                rec.Mark("启动插件");
+                using(var app=Launch(exe,root)) {
+                    Thread.Sleep(850);
+                    app.WaitForExit(2200);
+                    Assert(app.HasExited && app.ExitCode==0,"controlled plugin ran");
+                }
+                rec.CapturePoint("插件已生效");
+                using(var child=Launch(Path.Combine(data,"ra3_1.12.game"),"game")) {
+                    Thread.Sleep(1100);
+                    rec.Mark("进入主菜单");
+                    rec.Mark("触发功能 · 测试 <示例> & 设置");
+                    File.Delete(Path.Combine(data,"ready.log"));
+                    File.WriteAllText(ini,"[Example]\r\nenabled=0\r\nsecret=OLD_PRIVATE_VALUE\r\n");
+                    child.WaitForExit(4000);
+                    Assert(child.HasExited && child.ExitCode==0,"mock game ran");
+                }
+                Thread.Sleep(450);
+                string dir=rec.Finish();
+                var d=rec.Data;
+                Assert(d.Final.Changes.Count==1 && d.Final.Changes[0].Path=="游戏/Data/Rules.ini","net file diff");
+                Assert(d.Final.Changes[0].Sources.Single()=="插件/payload/Rules.ini","SHA-256 source mapping");
+                Assert(d.Points[0].Changes.Single(c=>c.Path.EndsWith("Options.ini")).IniKeys.Length==2,"temporary INI changes");
+                Assert(d.Temporary.Any(k=>k.EndsWith("ready.log")),"transient file");
+                Assert(d.Events.Any(e=>e.Kind=="重命名"),"rename");
+                Assert(d.Events.Any(e=>e.Kind=="发现进程" && e.Subject.EndsWith("DemoPlugin.exe")),"plugin path");
+                Assert(d.Events.Any(e=>e.Kind=="发现游戏")&&d.Events.Any(e=>e.Kind=="游戏退出"),"game timing");
+                if(File.Exists(Path.Combine(data,"NativeDemo.dll")))
+                    Assert(d.Events.Any(e=>e.Kind=="加载可见" && e.Subject.EndsWith("NativeDemo.dll")),"scoped native module");
+                string json=File.ReadAllText(Path.Combine(dir,"evidence.json"));
+                string html=File.ReadAllText(Path.Combine(dir,"report.html"));
+                Assert(!json.Contains("NEVER_EXPORT")&&!json.Contains("OLD_PRIVATE")&&!json.Contains("Users")&&!json.Contains("\"Keys\":"),"no values or machine paths");
+                Assert(!html.Contains("<script>") && html.Contains("&lt;示例&gt; &amp; 设置"),"HTML encoding");
+                using(var stream=File.OpenRead(dir+".zip"))
+                using(var zip=new ZipArchive(stream,ZipArchiveMode.Read)) {
+                    Assert(zip.Entries.Count==24 && zip.GetEntry("README_FIRST.md")!=null && zip.GetEntry("verify.py")!=null &&
+                        zip.GetEntry("contracts/v1/plugin.schema.json")!=null,"self-contained ZIP");
+                    Assert(!zip.Entries.Any(e=>e.FullName.EndsWith(".exe")||e.FullName.EndsWith(".dll")||e.FullName.EndsWith(".ini")),"no plugin payloads");
+                }
+                Console.WriteLine("REPORT "+dir);
+            }
+            var shared=new Scope(new Options {Plugin=Path.Combine(data,"ra3_1.12.game"), Game=game, Output=output});
+            Assert(shared.Relative(Path.Combine(data,"ra3_1.12.game"))=="游戏/Data/ra3_1.12.game","shared game Data");
+            return 0;
+        } catch(Exception e){Console.Error.WriteLine(e);return 1;}
+    }
+}

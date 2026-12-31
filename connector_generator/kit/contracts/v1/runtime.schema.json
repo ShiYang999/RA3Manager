@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RA3Manager v1 · 运行清单",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$",
+      "maxLength": 64,
+      "not": {"pattern": "[\\r\\n]"}
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+      "maxLength": 32,
+      "not": {"pattern": "[\\r\\n]"}
+    },
+    "token": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}$", "not": {"pattern": "[\\r\\n]"}},
+    "settings": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"type": ["boolean", "integer", "string"]}
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "settings", "requires"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "version": {"$ref": "#/$defs/version"},
+        "settings": {"$ref": "#/$defs/settings"},
+        "requires": {"type": "array", "items": {"$ref": "#/$defs/id"}, "uniqueItems": true}
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "deploymentId", "profileId", "early", "late"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "deploymentId": {"$ref": "#/$defs/token"},
+    "profileId": {"$ref": "#/$defs/token"},
+    "early": {"type": "array", "items": {"$ref": "#/$defs/entry"}, "uniqueItems": true},
+    "late": {"type": "array", "items": {"$ref": "#/$defs/entry"}, "uniqueItems": true}
+  },
+  "anyOf": [{"properties": {"early": {"minItems": 1}}}, {"properties": {"late": {"minItems": 1}}}]
+}

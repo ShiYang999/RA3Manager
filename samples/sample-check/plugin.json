@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "sample-check",
+  "name": "示例 · 启动前检查",
+  "version": "1.0.0",
+  "lifecycle": {
+    "static": false,
+    "runtime": "early",
+    "onExit": false
+  },
+  "connector": {
+    "command": [
+      "connector.cmd"
+    ],
+    "timeoutMs": 5000
+  }
+}
