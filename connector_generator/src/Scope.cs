@@ -26,7 +26,7 @@ namespace ConnectorGenerator {
         public IEnumerable<Root> Top {
             get {return Roots.Where(r=>!Roots.Any(other=>other!=r&&other.Contains(r.Directory)));}
         }
-        static string Normalize(string value) {
+        public static string Normalize(string value) {
             string path=Path.GetFullPath(value.Trim().Trim('"')).TrimEnd('\\');
             if(path.Length<=2 || path.StartsWith(@"\\") || !Directory.Exists(path))
                 throw new IOException("请选择本机存在的具体目录，不能选择整盘或网络路径。");
@@ -99,6 +99,10 @@ namespace ConnectorGenerator {
     }
     public sealed class Evidence {
         public int Format=1;
+        public string GeneratorVersion="0.2.0";
+        public string ProcessMode;
+        public List<string> ExecutorChecks=new List<string>();
+        public List<ProcessInfo> RelatedProcesses=new List<ProcessInfo>();
         public string Contract="RA3Manager Connector v1";
         public Dictionary<string,FileInfoAtTime> PluginFiles=new Dictionary<string,FileInfoAtTime>(StringComparer.OrdinalIgnoreCase);
         public string Plugin,StartLocal,Entry;

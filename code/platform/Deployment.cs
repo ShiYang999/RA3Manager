@@ -122,6 +122,8 @@ namespace CoronaPack {
                     output.Add("game/RA3.exe",Source(Engine.Home,"Runtime/RA3.exe"));
                     output.Add("game/RA3Runtime/ConnectorRunner.exe",Source(Engine.Home,"ConnectorRunner.exe"));
                     output.Add("game/RA3Runtime/ExecutorHost.exe",Source(Engine.Home,"ExecutorHost.exe"));
+                    if(plan.Late.Count>0)
+                        output.Add("game/RA3Runtime/B2Watcher.exe",Source(Engine.Home,"B2Watcher.exe"));
                     output.Add("game/RA3Runtime/runtime.json",Json.Utf8.GetBytes(Json.Encode(plan.Runtime(id))));
                 }
             } else Json.Check(Tx.HasBackup,"此目录没有初始备份");

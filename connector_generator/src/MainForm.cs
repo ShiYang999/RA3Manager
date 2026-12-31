@@ -10,11 +10,11 @@ using System.Threading.Tasks;
 using System.Reflection;
 
 [assembly: AssemblyTitle("RA3 · Connector Generator")]
-[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace ConnectorGenerator {
-    internal sealed class MainForm : Form {
+    internal sealed partial class MainForm : Form {
         static readonly Color Bg=Color.FromArgb(24,27,33),Card=Color.FromArgb(35,39,47),Raised=Color.FromArgb(49,55,66),
             Edge=Color.FromArgb(69,77,90), White=Color.FromArgb(241,244,248), Gray=Color.FromArgb(174,184,199),
             Gold=Color.FromArgb(245,194,116),Coral=Color.FromArgb(248,133,111),Mint=Color.FromArgb(131,217,183);
@@ -24,7 +24,7 @@ namespace ConnectorGenerator {
         readonly Panel fields;
         readonly TextBox plugin,game,extra,remark;
         readonly Label state,elapsed,events,files,warnings,message;
-        readonly Button main,mark,point,open,history,share;
+        readonly Button main,mark,point,open,history,share,generate,processView;
         readonly CheckBox ini,modules,registry;
         readonly ComboBox kinds;
         readonly ListView timeline;
@@ -32,7 +32,9 @@ namespace ConnectorGenerator {
         Recorder recorder;
         bool working;
         int shown;
-        string last;
+        string last,lastPlugin;
+        Evidence lastEvidence;
+        ProcessTree lastTree;
         int S(int size) {return (int)Math.Round(size*scale);}
         T Put<T>(Control parent,T c,int x,int y,int w,int h,int fs=14,bool bold=false) where T:Control {
             c.Font=new Font("Microsoft YaHei UI",S(fs),bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);
@@ -112,8 +114,9 @@ namespace ConnectorGenerator {
                 }
             };
             L(top,"Connector Generator",91,10,400,39,White,25,true);
-            L(top,"RA3  /  插件行为观察      ·      0.1",93,48,410,24,Gold,13);
+            L(top,"RA3  /  插件观察与生成      ·      0.2",93,48,410,24,Gold,13);
             state=L(top,"●  待记录",660,23,226,38,Gold,16,true);state.TextAlign=ContentAlignment.MiddleRight;
+            processView=B(top,"进程视图",505,23,143,38,ShowProcesses);
             history=B(top,"历史报告",916,23,147,38,delegate {Directory.CreateDirectory(output);Open(output);});
             fields=Box(26,105,362,518);
             L(fields,"观察范围",20,12,315,32,White,18,true);
@@ -154,14 +157,16 @@ namespace ConnectorGenerator {
             point=B(right,"阶段快照",513,309,127,36,()=>Mark(true));
             L(right,"选择操作，可在中间补充说明。打点记录时间，快照还会对比当前文件。",18,357,617,44,Gray,13);
             var footer=Box(0,644,1090,78);
-            message=L(footer,"先选择目录并开始记录，等到“录制中”再运行插件。支持拖放路径。",26,10,479,56,Gray,14);
-            share=B(footer,"定位 Agent 包",517,17,158,44,delegate {
+            message=L(footer,"先选择原插件包。可直接生成，也可先录制，或从生成窗口载入已有报告。",26,10,343,56,Gray,14);
+            share=B(footer,"定位 Agent 包",376,17,131,44,delegate {
                 string zip=last+".zip";
                 if(!File.Exists(zip))throw new IOException("找不到报告压缩包");
                 Process.Start("explorer.exe","/select,\""+zip+"\"");
             });
-            open=B(footer,"查看报告",687,17,141,44,delegate {Open(Path.Combine(last,"report.html"));});
-            main=B(footer,"开始记录",843,14,220,50,()=>Toggle());
+            open=B(footer,"查看报告",516,17,112,44,delegate {Open(Path.Combine(last,"report.html"));});
+            generate=B(footer,"生成 Connector",637,14,187,50,ShowGenerator);
+            generate.ForeColor=Gold;generate.FlatAppearance.BorderColor=Gold;
+            main=B(footer,"开始记录",833,14,230,50,()=>Toggle());
             main.BackColor=Color.FromArgb(168,48,52); main.FlatAppearance.BorderColor=Coral;
             main.FlatAppearance.MouseOverBackColor=Color.FromArgb(192,54,57);
             foreach(string arg in Environment.GetCommandLineArgs().Skip(1).Take(1))plugin.Text=arg;
@@ -178,7 +183,8 @@ namespace ConnectorGenerator {
         }
         void UpdateButtons() {
             bool on=recorder!=null;
-            fields.Enabled=!working&&!on;
+            fields.Enabled=generate.Enabled=!working&&!on;
+            processView.Enabled=!working&&(on||lastTree!=null);
             kinds.Enabled=remark.Enabled=mark.Enabled=point.Enabled=on&&!working;
             main.Enabled=!working;share.Enabled=open.Enabled=last!=null&&!working;
             main.Text=on?"结束并生成报告":"开始记录";
@@ -224,16 +230,17 @@ namespace ConnectorGenerator {
                     message.Text="正在检查所选目录，请暂时不要操作插件。";
                     timeline.Items.Clear();shown=0;
                     try {await Task.Run(()=>r.Start());}catch {r.Dispose();throw;}
-                    recorder=r;last=null;kinds.SelectedIndex=0;
-                    message.Text="现在可以运行插件。建议在功能生效后取一次阶段快照，再退出插件。";
+                    recorder=r;last=null;lastTree=null;lastEvidence=null;kinds.SelectedIndex=0;
+                    message.Text="正在记录。可用进程视图关联解释器，生效后建议取阶段快照。";
                 } else {
                     var r=recorder;
                     state.Text="正在核对…";
                     message.Text="正在生成报告并打包固定规范和校验工具。";
                     try {
                         last=await Task.Run(()=>r.Finish());
+                        lastTree=r.Tree;lastEvidence=r.Data;lastPlugin=plugin.Text;
                         RefreshFeed();
-                        message.Text="报告已保存。点击“定位 Agent 包”即可选中可交接的 ZIP。";
+                        message.Text="报告已保存。点击“生成 Connector”复核本轮候选项，或定位 Agent 包。";
                         tips.SetToolTip(message,last);
                     } finally {recorder=null;r.Dispose();}
                 }

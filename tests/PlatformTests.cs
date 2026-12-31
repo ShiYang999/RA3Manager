@@ -1,8 +1,12 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Diagnostics;
+using Microsoft.Win32;
 using CoronaPack;
 
 class PlatformTests {
@@ -53,8 +57,380 @@ class PlatformTests {
         if(markers.Length>0) location["markers"]=markers;
         return location;
     }
-    static Map MakeWith(Map bindings,params string[] ids) {
+    static Plan MakeWith(Map bindings,params string[] ids) {
         return new Plan(new Catalog(plugins),ProfileOf(ids),game,bindings);
+    }
+    static string CountBody() {
+        return "if \"%1\"==\"enable\" echo enable>>calls.txt\r\n"+
+            "if \"%1\"==\"onExit\" echo exit>>calls.txt\r\n"+ok;
+    }
+    static string CallFile(string id) { return Path.Combine(game,"RA3Runtime","Plugins",id,"calls.txt"); }
+    static int Lines(string file,string text) {
+        if(!File.Exists(file)) return 0;
+        try {
+            using(var input=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
+            using(var reader=new StreamReader(input,Encoding.UTF8)) {
+                int n=0; string line;
+                while((line=reader.ReadLine())!=null) if(line==text) n++;
+                return n;
+            }
+        } catch(IOException) { return 0; }
+    }
+    static string ReadShared(string file) {
+        if(!File.Exists(file)) return "";
+        try {
+            using(var input=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
+            using(var reader=new StreamReader(input,Encoding.UTF8)) return reader.ReadToEnd();
+        } catch(IOException) { return ""; }
+    }
+    static void WaitFor(Func<bool> condition,string label,int milliseconds=15000) {
+        var watch=Stopwatch.StartNew();
+        while(!condition()) {
+            if(watch.ElapsedMilliseconds>milliseconds) throw new Exception("timeout "+label);
+            Thread.Sleep(100);
+        }
+    }
+    static string FindSessionLog(string folder,string marker) {
+        string logs=Path.Combine(folder,"RA3Runtime","Logs");
+        if(!Directory.Exists(logs)) return "";
+        foreach(string file in Directory.GetFiles(logs,"session.log",SearchOption.AllDirectories)) {
+            string text=ReadShared(file);
+            if(text.Contains(marker)) return text;
+        }
+        return "";
+    }
+    static bool AnySessionLine(string folder,string text) {
+        string logs=Path.Combine(folder,"RA3Runtime","Logs");
+        if(!Directory.Exists(logs)) return false;
+        foreach(string file in Directory.GetFiles(logs,"session.log",SearchOption.AllDirectories))
+            if(ReadShared(file).Contains(text)) return true;
+        return false;
+    }
+    static Map FindClaim(string folder,int pid) {
+        string root=Path.Combine(folder,"RA3Runtime","Sessions");
+        if(!Directory.Exists(root)) return null;
+        foreach(string file in Directory.GetFiles(root,"claim.json",SearchOption.AllDirectories)) {
+            try {
+                Map claim=Json.Read(file);
+                if(claim.Number("pid")==pid) return claim;
+            } catch(Exception) {}
+        }
+        return null;
+    }
+    static Process StartGame(string folder,string args) {
+        return Process.Start(new ProcessStartInfo(Path.Combine(folder,"Data",Engine.Game),args){
+            UseShellExecute=false,WorkingDirectory=folder});
+    }
+    static Process StartHost(string folder,string file,string args) {
+        return Process.Start(new ProcessStartInfo(Path.Combine(folder,"RA3Runtime","ExecutorHost.exe"),
+            Paths.Quote(file)+" "+Paths.Quote(args)+" \"\" \"\"") {
+            UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,
+            RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=folder});
+    }
+    static string ReadLine(Process process,int milliseconds) {
+        var task=Task.Run(()=>process.StandardOutput.ReadLine());
+        if(!task.Wait(milliseconds)) throw new Exception("timeout reading host stdout");
+        return task.Result;
+    }
+    static Process StartWatcher(string folder) {
+        string exe=Path.Combine(folder,"RA3Runtime","B2Watcher.exe");
+        string pid=Path.Combine(folder,"RA3Runtime","Logs","B2Watcher.json");
+        var process=Process.Start(new ProcessStartInfo(exe){
+            UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=folder});
+        if(process==null) throw new Exception("watcher did not start");
+        WaitFor(delegate {
+            if(!File.Exists(pid)) return false;
+            try { return Json.Read(pid).Number("pid")==process.Id; }
+            catch(Exception) { return false; }
+        },"watcher pid",10000);
+        return process;
+    }
+    static bool WatcherRunning(string folder) {
+        string exe=Path.Combine(folder,"RA3Runtime","B2Watcher.exe");
+        foreach(var process in Process.GetProcessesByName("B2Watcher")) using(process) {
+            try {
+                string image; long created;
+                if(ProcessFacts.TryRead(process.Id,out image,out created) && Paths.Windows.Equals(image,exe)) return true;
+            } catch(Exception) {}
+        }
+        return false;
+    }
+    static void StopWatcher(string folder,Process process) {
+        try { RuntimeWatch.Stop(folder); } catch(Exception) {}
+        if(process!=null) {
+            try {
+                if(!process.HasExited) {
+                    process.Kill();
+                    process.WaitForExit(3000);
+                }
+            } catch(Exception) {}
+            try { process.Dispose(); } catch(Exception) {}
+        }
+    }
+    static string RegistryValue(string path,string name) {
+        using(var key=Registry.CurrentUser.OpenSubKey(path,false)) {
+            if(key==null) return null;
+            object value=key.GetValue(name);
+            return value==null?null:Convert.ToString(value);
+        }
+    }
+    static void Claims() {
+        NewGame();
+        string runtime=Path.Combine(game,"RA3Runtime");
+        Directory.CreateDirectory(runtime);
+        string image; long created;
+        int pid=Process.GetCurrentProcess().Id;
+        Assert(ProcessFacts.TryRead(pid,out image,out created),"process identity available");
+        var first=new RuntimeIdentity(Path.Combine(data,Engine.Game),pid,created);
+        var reused=new RuntimeIdentity(Path.Combine(data,Engine.Game),pid,created+1);
+        Assert(first.Key!=reused.Key,"session identity includes process creation time");
+        Map claim;
+        Assert(Sessions.TryClaim(runtime,first,"deployment","launcher","session-one",new List<Map>(),out claim),"claim created");
+        Assert(!Sessions.TryClaim(runtime,first,"deployment","external","session-two",new List<Map>(),out claim),"claim is atomic");
+        var concurrent=new RuntimeIdentity(Path.Combine(data,Engine.Game),pid,created+2);
+        var results=new bool[2];
+        var one=new Thread(new ThreadStart(delegate {
+            Map value;
+            results[0]=Sessions.TryClaim(runtime,concurrent,"deployment","external","concurrent-one",new List<Map>(),out value);
+        }));
+        var two=new Thread(new ThreadStart(delegate {
+            Map value;
+            results[1]=Sessions.TryClaim(runtime,concurrent,"deployment","external","concurrent-two",new List<Map>(),out value);
+        }));
+        one.Start(); two.Start(); one.Join(); two.Join();
+        Assert(results[0]!=results[1],"concurrent claim has one winner");
+        Assert(!Sessions.HasLate(runtime),"invalid deployment has no late queue");
+    }
+    static void WatcherRuntime() {
+        NewGame();
+        plugins=Path.Combine(root,"watch-runtime");
+        Package(Manifest("pre","early",true),CountBody());
+        Package(Manifest("count","late",true),CountBody());
+        deploy.Apply(Make("pre","count"));
+        string calls=CallFile("count");
+        Process watcher=null,first=null,second=null;
+        try {
+            watcher=StartWatcher(game);
+            first=StartGame(game,"-win -config test.skudef -hold 400");
+            WaitFor(()=>Lines(calls,"enable")==1,"external B2");
+            WaitFor(()=>FindSessionLog(game,"discovered "+first.Id).Contains("late ok count"),"external B2 result");
+            Assert(Lines(CallFile("pre"),"enable")==0,"external launch does not run B1");
+            string log=FindSessionLog(game,"discovered "+first.Id);
+            Assert(log.Contains("source=external") && log.Contains("schedule owner=external") &&
+                log.Contains("late call count") && log.Contains("late ok count"),"external scheduling log");
+            Assert(Lines(calls,"enable")==1,"external B2 once");
+            File.WriteAllText(Path.Combine(game,"end-round"),"x");
+            Assert(first.WaitForExit(15000),"external game exit");
+            WaitFor(()=>Lines(calls,"exit")==1,"external onExit once");
+            log=FindSessionLog(game,"discovered "+first.Id);
+            Assert(log.Contains("onExit count game_exited"),"external cleanup log");
+            File.Delete(Path.Combine(game,"end-round"));
+
+            second=StartGame(game,"-win -config test.skudef -hold 400");
+            WaitFor(()=>Lines(calls,"enable")==2,"second external B2");
+            WaitFor(()=>FindSessionLog(game,"discovered "+second.Id).Contains("late ok count"),"second B2 result");
+            Assert(FindSessionLog(game,"discovered "+second.Id).Contains("source=external"),"second session log");
+            File.WriteAllText(Path.Combine(game,"end-round"),"x");
+            Assert(second.WaitForExit(15000),"second game exit");
+            WaitFor(()=>Lines(calls,"exit")==2,"second onExit once");
+            Assert(Lines(calls,"enable")==2 && Lines(calls,"exit")==2,"two external games once each");
+            Assert(Directory.GetFiles(Path.Combine(game,"RA3Runtime","Sessions"),"claim.json",SearchOption.AllDirectories).Length==2,
+                "two unique session claims");
+        } finally {
+            try { File.Delete(Path.Combine(game,"end-round")); } catch(Exception) {}
+            if(first!=null) try { if(!first.HasExited) first.Kill(); } catch(Exception) {}
+            if(second!=null) try { if(!second.HasExited) second.Kill(); } catch(Exception) {}
+            StopWatcher(game,watcher);
+        }
+    }
+    static void WatcherRestart() {
+        NewGame();
+        plugins=Path.Combine(root,"watch-restart");
+        Package(Manifest("count","late",true),CountBody());
+        deploy.Apply(Make("count"));
+        string calls=CallFile("count");
+        Process watcher=null,gameProcess=null,again=null;
+        try {
+            watcher=StartWatcher(game);
+            gameProcess=StartGame(game,"-win -config test.skudef -hold 400");
+            WaitFor(()=>Lines(calls,"enable")==1,"restart B2");
+            WaitFor(()=>FindSessionLog(game,"discovered "+gameProcess.Id).Contains("late ok count"),"restart B2 complete");
+            watcher.Kill(); watcher.WaitForExit(5000); watcher.Dispose(); watcher=null;
+            File.WriteAllText(Path.Combine(game,"end-round"),"x");
+            Assert(gameProcess.WaitForExit(15000),"restart game exit without listener");
+            again=StartWatcher(game);
+            WaitFor(()=>Lines(calls,"exit")==1,"adopted onExit");
+            Assert(Lines(calls,"enable")==1,"restart did not repeat B2");
+            WaitFor(delegate {
+                Map state=FindClaim(game,gameProcess.Id);
+                return state!=null && state.Text("state")=="exited";
+            },"adopted claim exited");
+            string log=FindSessionLog(game,"discovered "+gameProcess.Id);
+            Assert(log.Contains("adopt ") && log.Contains("onExit count game_exited"),"adoption log");
+            Map claim=FindClaim(game,gameProcess.Id);
+            Assert(claim!=null && claim.Text("state")=="exited","adopted claim exited");
+        } finally {
+            try { File.Delete(Path.Combine(game,"end-round")); } catch(Exception) {}
+            if(gameProcess!=null) try { if(!gameProcess.HasExited) gameProcess.Kill(); } catch(Exception) {}
+            if(again!=null) StopWatcher(game,again); else StopWatcher(game,watcher);
+        }
+    }
+    static void WatcherDuplicate() {
+        NewGame();
+        plugins=Path.Combine(root,"watch-duplicate");
+        Package(Manifest("count","late",true),CountBody());
+        deploy.Apply(Make("count"));
+        string calls=CallFile("count");
+        Process watcher=null,duplicate=null,gameProcess=null;
+        try {
+            watcher=StartWatcher(game);
+            duplicate=Process.Start(new ProcessStartInfo(Path.Combine(game,"RA3Runtime","B2Watcher.exe")){
+                UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=game});
+            Assert(duplicate.WaitForExit(10000) && duplicate.ExitCode==0,"duplicate listener exits");
+            gameProcess=StartGame(game,"-win -config test.skudef -hold 400");
+            WaitFor(()=>Lines(calls,"enable")==1,"concurrent discovery B2");
+            Thread.Sleep(1200);
+            Assert(Lines(calls,"enable")==1,"concurrent discovery B2 once");
+            File.WriteAllText(Path.Combine(game,"end-round"),"x");
+            Assert(gameProcess.WaitForExit(15000),"concurrent discovery exit");
+            WaitFor(()=>Lines(calls,"exit")==1,"concurrent discovery onExit");
+            Thread.Sleep(600);
+            Assert(Lines(calls,"enable")==1 && Lines(calls,"exit")==1,"concurrent discovery cleanup once");
+        } finally {
+            try { File.Delete(Path.Combine(game,"end-round")); } catch(Exception) {}
+            if(gameProcess!=null) try { if(!gameProcess.HasExited) gameProcess.Kill(); } catch(Exception) {}
+            if(duplicate!=null) try { if(!duplicate.HasExited) duplicate.Kill(); } catch(Exception) {}
+            StopWatcher(game,watcher);
+        }
+    }
+    static void NormalPriority() {
+        NewGame();
+        plugins=Path.Combine(root,"normal-priority");
+        Package(Manifest("pre","early",true),
+            "if \"%1\"==\"enable\" echo enable>>calls.txt\r\nif \"%1\"==\"onExit\" echo exit>>calls.txt\r\n"+ok);
+        Package(Manifest("count","late",true),CountBody());
+        deploy.Apply(Make("pre","count"));
+        string gameFile=Path.Combine(data,Engine.Game);
+        string args="-win -config test.skudef -hold 400";
+        Process watcher=null,host=null,gameProcess=null;
+        try {
+            watcher=StartWatcher(game);
+            host=StartHost(game,gameFile,args);
+            Assert(ReadLine(host,15000)=="READY","host ready");
+            WaitFor(()=>Lines(CallFile("pre"),"enable")==1,"B1 before host ready");
+            gameProcess=StartGame(game,args);
+            host.StandardInput.WriteLine(gameProcess.Id);
+            host.StandardInput.Flush();
+            WaitFor(()=>Lines(CallFile("count"),"enable")==1,"normal B2");
+            WaitFor(()=>FindSessionLog(game,"created "+gameProcess.Id).Contains("late ok count"),"normal B2 result");
+            string log=FindSessionLog(game,"created "+gameProcess.Id);
+            Assert(log.Contains("source=launcher") && log.Contains("schedule owner=launcher"),"normal entry preferred");
+            Assert(!AnySessionLine(game,"schedule owner=external"),"no external schedule for normal launch");
+            File.WriteAllText(Path.Combine(game,"end-round"),"x");
+            Assert(gameProcess.WaitForExit(15000),"normal game exit");
+            host.StandardInput.WriteLine("EXIT");
+            host.StandardInput.Close();
+            Assert(host.WaitForExit(15000) && host.ExitCode==0,"host exit");
+            WaitFor(()=>Lines(CallFile("count"),"exit")==1 && Lines(CallFile("pre"),"exit")==1,"normal cleanup");
+            Assert(Lines(CallFile("pre"),"enable")==1 && Lines(CallFile("count"),"enable")==1,
+                "B1 and B2 once");
+        } finally {
+            try { File.Delete(Path.Combine(game,"end-round")); } catch(Exception) {}
+            if(gameProcess!=null) try { if(!gameProcess.HasExited) gameProcess.Kill(); } catch(Exception) {}
+            if(host!=null) try { if(!host.HasExited) host.Kill(); } catch(Exception) {}
+            StopWatcher(game,watcher);
+        }
+    }
+    static void B1Failure() {
+        NewGame();
+        plugins=Path.Combine(root,"b1-failure");
+        Package(Manifest("fail","early",true),"if \"%1\"==\"enable\" exit /b 9\r\n"+ok);
+        deploy.Apply(Make("fail"));
+        Process host=null;
+        try {
+            host=StartHost(game,Path.Combine(data,Engine.Game),"-win -config test.skudef -hold 100");
+            Assert(host.WaitForExit(15000) && host.ExitCode==1,"B1 failure exits host");
+            string log=FindSessionLog(game,"begin ");
+            Assert(log.Contains("early call fail") && log.Contains("early failed fail") &&
+                log.Contains("onExit fail startup_aborted"),"B1 failure cleanup");
+        } finally {
+            if(host!=null) try { if(!host.HasExited) host.Kill(); } catch(Exception) {}
+        }
+    }
+    static void WatcherIsolation() {
+        NewGame();
+        plugins=Path.Combine(root,"watch-isolation");
+        Package(Manifest("count","late",true),CountBody());
+        deploy.Apply(Make("count"));
+        string calls=CallFile("count");
+        Process watcher=null,other=null,quick=null;
+        try {
+            watcher=StartWatcher(game);
+            string otherRoot=Path.Combine(root,"other-game");
+            Directory.CreateDirectory(Path.Combine(otherRoot,"Data"));
+            File.Copy(Home("FakeGame.exe"),Path.Combine(otherRoot,"Data",Engine.Game),true);
+            other=StartGame(otherRoot,"-win -config test.skudef -hold 100");
+            Thread.Sleep(1500);
+            Assert(Lines(calls,"enable")==0,"other game directory ignored");
+            other.Kill(); other.WaitForExit(5000);
+            quick=StartGame(game,"-win -config test.skudef -hold 0");
+            Assert(quick.WaitForExit(10000),"quick game exited");
+            Thread.Sleep(1200);
+            Assert(Lines(calls,"enable")==0,"early exit not scheduled");
+        } finally {
+            if(other!=null) try { if(!other.HasExited) other.Kill(); } catch(Exception) {}
+            if(quick!=null) try { if(!quick.HasExited) quick.Kill(); } catch(Exception) {}
+            StopWatcher(game,watcher);
+        }
+        string empty=Path.Combine(root,"empty-game");
+        Directory.CreateDirectory(Path.Combine(empty,"RA3Runtime"));
+        File.Copy(Home("B2Watcher.exe"),Path.Combine(empty,"RA3Runtime","B2Watcher.exe"),true);
+        using(var process=Process.Start(new ProcessStartInfo(Path.Combine(empty,"RA3Runtime","B2Watcher.exe")){
+            UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=empty})) {
+            Assert(process.WaitForExit(5000) && process.ExitCode==0,"listener exits without deployment");
+        }
+    }
+    static void WatcherControl() {
+        NewGame();
+        plugins=Path.Combine(root,"watch-control");
+        Package(Manifest("count","late",true),CountBody());
+        deploy.Apply(Make("count"));
+        string old=RuntimeWatch.RegistryPath;
+        string key=@"Software\RA3ManagerTests\"+Json.Id();
+        RuntimeWatch.RegistryPath=key+@"\Run";
+        try {
+            RuntimeWatch.Refresh(game);
+            WaitFor(()=>File.Exists(RuntimeWatch.PidFile(game)),"manager started watcher");
+            string value=RegistryValue(RuntimeWatch.RegistryPath,RuntimeWatch.ValueName(game));
+            Assert(value!=null && value.Contains(RuntimeWatch.ExePath(game)),"startup entry points at listener");
+            RuntimeWatch.Refresh(game);
+            Thread.Sleep(400);
+            int running=0;
+            foreach(var process in Process.GetProcessesByName("B2Watcher")) using(process) {
+                try {
+                    string image; long created;
+                    if(ProcessFacts.TryRead(process.Id,out image,out created) &&
+                       Paths.Windows.Equals(image,RuntimeWatch.ExePath(game))) running++;
+                } catch(Exception) {}
+            }
+            Assert(running==1,"manager starts one listener");
+            RuntimeWatch.Stop(game);
+            WaitFor(()=>!WatcherRunning(game),"manager stopped listener");
+            Assert(!WatcherRunning(game),"listener stopped");
+            RuntimeWatch.EnsureStartup(game,false);
+            Assert(RegistryValue(RuntimeWatch.RegistryPath,RuntimeWatch.ValueName(game))==null,
+                "startup entry removed");
+            RuntimeWatch.EnsureStartup(game,true);
+            deploy.Apply(null);
+            RuntimeWatch.Refresh(game);
+            Assert(RegistryValue(RuntimeWatch.RegistryPath,RuntimeWatch.ValueName(game))==null,
+                "refresh removes startup without deployment");
+        } finally {
+            try { RuntimeWatch.Stop(game); } catch(Exception) {}
+            try { RuntimeWatch.EnsureStartup(game,false); } catch(Exception) {}
+            try { Registry.CurrentUser.DeleteSubKeyTree(key,false); } catch(Exception) {}
+            RuntimeWatch.RegistryPath=old;
+        }
     }
     static void Checks() {
         plugins=Path.Combine(root,"catalog");
@@ -291,9 +667,24 @@ class PlatformTests {
     public static int Main(string[] args) {
         try {
             Json.Check(!Directory.Exists(Engine.Config) && !Directory.Exists(Home("Backup")),"Use a clean test directory");
+            // LauncherSource is optional for the general test suite. Runtime
+            // deployments still copy Runtime/RA3.exe, which these simulated
+            // tests never execute.
+            if(!File.Exists(Home("Runtime\\RA3.exe"))) {
+                Directory.CreateDirectory(Home("Runtime"));
+                File.WriteAllText(Home("Runtime\\RA3.exe"),"test launcher placeholder");
+            }
             NewGame();
             Checks();
             External();
+            Claims();
+            WatcherRuntime();
+            WatcherRestart();
+            WatcherDuplicate();
+            NormalPriority();
+            B1Failure();
+            WatcherIsolation();
+            WatcherControl();
             if(File.Exists(Home("SessionProbe.exe"))) Runtime();
             if(args.Length>0) Bundled(args[0]);
             Console.WriteLine("PASS "+count+" checks");

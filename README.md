@@ -28,7 +28,7 @@ $build = @{
 
 ## 验证
 
-用 PowerShell 7.4 或以上运行 `./Test.ps1`，覆盖 v1/v2 协议、脚本调用、档位和部署事务，并编译 Connector Generator、运行其非界面冒烟测试。带上上述参数运行 `./Test.ps1 @build`，额外测试动态控件、旧版整合、资源对照、外部目录及 C++ 启动握手。可增加 `-LauncherSmoke`，让实际编译的图形启动器打开模拟游戏，可能短暂显示启动画面。测试副本在临时目录创建并保留用于排查；Connector Generator 的构建输出位于 `connector_generator`。未验证真实游戏内的载入效果、实际联机同步和第三方启动器兼容性。
+用 PowerShell 7.4 或以上运行 `./Test.ps1`，覆盖 v1/v2 协议、脚本调用、档位、部署事务，以及模拟游戏和计数 Connector 的直接启动、第三方启动、并发发现、监听器重启、连续两局与退出清理。并编译 Connector Generator、运行其非界面冒烟测试。带上上述参数运行 `./Test.ps1 @build`，额外测试动态控件、旧版整合、资源对照、外部目录及 C++ 启动握手。可增加 `-LauncherSmoke`，让实际编译的图形启动器打开模拟游戏，可能短暂显示启动画面。测试副本在临时目录创建并保留用于排查；Connector Generator 的构建输出位于 `connector_generator`。真实游戏内的载入效果、实际联机同步和真实第三方启动器兼容性仍未实机验证。
 
 Connector Generator 的源码和独立测试在 [connector_generator](connector_generator/)；`Test.ps1` 会编译它并运行 [tests/Run.ps1](connector_generator/tests/Run.ps1) 的 `-NoUi` 非界面冒烟测试。界面测试需手动不带 `-NoUi` 运行。它生成的报告包内附 v1 和 v2 两份契约及对应校验工具。
 
@@ -41,7 +41,10 @@ Connector Generator 的源码和独立测试在 [connector_generator](connector_
 | [Deployment.cs](code/platform/Deployment.cs)、[Transaction.cs](code/platform/Transaction.cs) | 独立暂存、快照、初始备份、校验与恢复 |
 | [Locations.cs](code/platform/Locations.cs) | 位置声明合并、本机绑定、标记与路径校验 |
 | [Runner.cs](code/platform/Runner.cs)、[Calls.cs](code/platform/Calls.cs) | 单次调用的进程、超时、结果和日志 |
-| [ExecutorHost.cs](code/platform/ExecutorHost.cs) | 每局 B1、B2、运行依赖和逆序清理 |
+| [ExecutorHost.cs](code/platform/ExecutorHost.cs) | 正常 RA3.exe 入口的每局 B1、B2、运行依赖和逆序清理 |
+| [Runtime.cs](code/platform/Runtime.cs) | 进程身份、原子会话记录、共享 B1/B2 执行与退出清理 |
+| [RuntimeWatch.cs](code/platform/RuntimeWatch.cs) | 管理器启停监听器和当前用户登录启动项 |
+| [B2Watcher.cs](code/platform/B2Watcher.cs) | 第三方启动器下的独立 B2 监听器 |
 | [Plugin.cs](code/platform/Plugin.cs)、[Json.cs](code/platform/Json.cs) | 清单语义、路径校验和嵌入的 v1/v2 共八份 Schema |
 | [PackAdapter.cs](code/platform/PackAdapter.cs)、[Engine.cs](code/Engine.cs) | 复用原有资源校验、生成算法和九文件备份读取 |
 | [connector_generator](connector_generator/) | 插件行为观察、报告生成和 v1/v2 交接材料 |
@@ -53,7 +56,9 @@ Manager 将首次备份和已应用记录保存在 `Backup/<安装目录标识>/
 
 插件声明的外部位置由用户在管理器中选择，绑定按游戏安装环境保存在 `Config/Locations.v1.json`，不随档位导出。外部目标只管理 `claims` 中声明的文件；路径变化、缺失标记或不可用目录会阻止应用。B 类运行任务的路径在应用时写入 `runtime.json`，Executor 在管理器关闭后仍使用该绑定；运行期对外部目录的动态写入不在事务内。v1 插件继续有效，外部目录需要协议 v2。
 
-一次启动对应一个 ExecutorHost。启动器确认最终参数后才建立会话，在收到 READY 之前不会创建游戏。创建后将 PID 发送给 Host，同时继续原窗口调整。游戏退出时通知 Host 完成清理。Manager 可以在另一目录或已关闭。执行脚本前应确认来源可信。当前版本不提供脚本沙箱、签名验证或联网商店。
+正常入口的一次启动对应一个 ExecutorHost。启动器确认最终参数后才建立会话，在收到 READY 之前不会创建游戏。创建后将 PID 发送给 Host，同时继续原窗口调整。游戏退出时通知 Host 完成清理。Manager 可以在另一目录或已关闭。
+
+含 B2 任务的部署还会写入 `RA3Runtime/B2Watcher.exe`。Manager 应用后启动它，并在当前用户登录启动项中登记该游戏目录；Manager 关闭后监听器继续运行，下次登录也会恢复。监听器只调度 late，绝不补跑 B1，使用当前会话的进程启动事件和周期快照发现 `Data/ra3_*.game`，再核对完整路径、PID 与进程创建时间。正常 `RA3.exe` 入口在启动游戏前登记启动意图，收到 PID 后与监听器在同一份原子会话记录上竞争；正常入口优先，监听器在并发发现或重启后不会重复调用。外部入口只复用已部署的 `runtime.json`、依赖顺序和 Connector 协议；可从命令行取得的 launch 字段会传入，缺失字段写入本局日志。游戏退出后，已登记的 onExit 任务按逆序执行一次。还原、停用最后一个 B2 任务或移除部署时，Manager 会停止监听并删除启动项。启动来源、游戏 PID、调度归属、跳过原因、调用与结果记录在本局 `RA3Runtime/Logs/<会话 ID>/session.log`，监听器自身诊断在 `RA3Runtime/Logs/B2Watcher.log`。执行脚本前应确认来源可信。当前版本不提供脚本沙箱、签名验证或联网商店。
 
 ## 本地资源清单
 

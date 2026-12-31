@@ -534,10 +534,15 @@ namespace CoronaPack {
             if(plan.Values.ContainsKey("game60fps") && !Confirm("将使用 "+
                 (plan.Values["game60fps"].Text("edition")=="Steam"?"Steam 版":"标准零售版")+
                 " 60 帧文件。请确认游戏发行版匹配，或取消并在插件设置中修改。"))return;
-            if(plan.UsesRuntime && !Confirm("此档位含启动任务。管理器将备份原 RA3.exe，并部署启动器和运行资源。确定应用？"))return;
+            if(plan.UsesRuntime && !Confirm("此档位含启动任务。管理器将备份原 RA3.exe，并部署启动器和运行资源；含 B2 时还会登记并启动独立监听器。确定应用？"))return;
             book.Save();
             Work("正在校验文件并应用配置，请勿启动游戏…",delegate {
-                game.Apply(plan);
+                RuntimeWatch.Stop(game.Tx.Game);
+                try { game.Apply(plan); }
+                finally {
+                    if(game.Tx.Pending) RuntimeWatch.Stop(game.Tx.Game);
+                    else RuntimeWatch.Refresh(game.Tx.Game);
+                }
                 return "已应用  /  "+plan.Name+"    ·    "+plan.Plugins.Count+" 项插件";
             });
         }
@@ -545,7 +550,13 @@ namespace CoronaPack {
             bool pending=game.Tx.Pending;
             if(!Confirm(pending?"恢复上次中断前的状态？":"还原原始文件和启动器？已保存的档位不会删除。")) return;
             Work("正在检查和恢复备份…",delegate {
-                if(pending)game.Tx.Recover();else game.Apply(null);
+                RuntimeWatch.Stop(game.Tx.Game);
+                try {
+                    if(pending)game.Tx.Recover();else game.Apply(null);
+                } finally {
+                    if(game.Tx.Pending) RuntimeWatch.Stop(game.Tx.Game);
+                    else RuntimeWatch.Refresh(game.Tx.Game);
+                }
                 return "恢复完成，已保留档位设置。";
             });
         }

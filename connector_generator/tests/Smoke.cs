@@ -88,10 +88,41 @@ class Smoke {
                         zip.GetEntry("contracts/v2/examples/corona/plugin.json")!=null,"self-contained v1/v2 ZIP");
                     Assert(!zip.Entries.Any(e=>e.FullName.EndsWith(".exe")||e.FullName.EndsWith(".dll")||e.FullName.EndsWith(".ini")),"no plugin payloads");
                 }
+                Assert(d.RelatedProcesses.Any(x=>x.Name=="Mock.exe" && x.Relation=="关联子进程"&&x.ParentPid>0),
+                    "child process outside selected paths");
+                Assert(!d.RelatedProcesses.Any(x=>x.Relation=="仅本机"),"session data minimized");
+                Console.WriteLine(d.ProcessMode);
+                var generator=new Builder(p,Builder.ReadReport(Path.Combine(dir,"evidence.json")));
+                var dest=generator.Export(Path.Combine(home,"Generated"),"demo","Example","1.0.0","extra","Extra","","",generator.Rows.ToArray(),true);
+                string outputJson=File.ReadAllText(Path.Combine(dest,"demo","plugin.json"));
+                Assert(outputJson.Contains("\"schemaVersion\":2")&&outputJson.Contains("\"location\":\"extra\"")
+                    && outputJson.Contains("\"location\":\"game\"")&& !outputJson.Contains("connector.cmd"),"direct v2");
+                Assert(File.Exists(Path.Combine(dest,"demo.zip")),"installable ZIP");
+                bool risk=false;
+                try {generator.Export(home,"demo","Example","1.0.0","extra","Extra","","",generator.Rows.ToArray(),false);}
+                catch(InvalidDataException){risk=true;}
+                Assert(risk,"whole configuration copy requires confirmation");
+                Assert(Portable.AppendDirective(Encoding.UTF8.GetBytes("mine=1\n"),Encoding.UTF8.GetBytes("add-big abc.big\r\n"))
+                    .SequenceEqual(Encoding.UTF8.GetBytes("mine=1\nadd-big abc.big\n")),"configuration line endings");
+                bool escaped=false;
+                try {Portable.Relative("../escape");}catch(InvalidDataException){escaped=true;}
+                Assert(escaped,"path traversal refused");
                 Console.WriteLine("REPORT "+dir);
             }
             var shared=new Scope(new Options {Plugin=Path.Combine(data,"ra3_1.12.game"), Game=game, Output=output});
             Assert(shared.Relative(Path.Combine(data,"ra3_1.12.game"))=="游戏/Data/ra3_1.12.game","shared game Data");
+            string log=Path.Combine(game,"RA3Runtime","Logs","case");
+            Directory.CreateDirectory(log);
+            File.WriteAllText(Path.Combine(game,"RA3Runtime","runtime.json"),"{\"late\":[{\"id\":\"sample\"}]}");
+            File.WriteAllText(Path.Combine(log,"session.log"),"begin case\ncreated 123\nlate failed sample private-reason\n");
+            var probe=new Evidence{Final=new Checkpoint()};
+            probe.Events.Add(new Event{Kind="发现游戏",Pid=123});
+            probe.Events.Add(new Event{Kind="发现游戏",Pid=124});
+            probe.Final.Changes.Add(new Change {Path="游戏/RA3Runtime/Logs/case/session.log",After=new FileInfoAtTime()});
+            ExecutorProbe.Inspect(game,probe,s=>{throw new Exception(s);});
+            Assert(probe.ExecutorChecks.Any(s=>s.Contains("123")&&s.Contains("失败")) &&
+                probe.ExecutorChecks.Any(s=>s.Contains("124")&&s.Contains("未发现")) &&
+                !probe.ExecutorChecks.Any(s=>s.Contains("private-reason")),"B2 invocation vs missing session, no raw log text");
             return 0;
         } catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }

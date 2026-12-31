@@ -23,6 +23,7 @@ namespace ConnectorGenerator {
         long order;
         int fileEvents;
         public readonly Evidence Data;
+        public readonly ProcessTree Tree;
         public int Total {get {lock(gate)return Data.Events.Count;}}
         public int FileCount {get {lock(gate)return touched.Count;}}
         public int Warnings {get {lock(gate)return Data.Warnings.Count;}}
@@ -30,6 +31,7 @@ namespace ConnectorGenerator {
         public Event[] Since(int n) {lock(gate)return Data.Events.Skip(n).ToArray();}
         public Recorder(Options opt) {
             scope=new Scope(opt);
+            Tree=new ProcessTree(()=>Ms,Warn);
             Data=new Evidence{Plugin=scope.Title,Entry=scope.Relative(scope.SelectedFile),
                 Areas=scope.Roots.Select(r=>r.Label).ToArray(),IniEnabled=opt.Ini,ModuleProbe=opt.Modules,RegistryProbe=opt.Registry};
             if(!Data.Areas.Contains("插件"))Warn("插件与游戏共用目录，仅按游戏路径记录，无法推断包内来源。");
@@ -93,6 +95,7 @@ namespace ConnectorGenerator {
         }
         static readonly string[] loaded={"起始模块","加载可见"};
         void Poll(bool initial) {
+            if(!initial)Tree.Snapshot(false);
             var alive=new HashSet<int>();
             int self;
             using(var me=Process.GetCurrentProcess())self=me.Id;
@@ -122,6 +125,7 @@ namespace ConnectorGenerator {
                             Scope.Eq.Equals(scope.SelectedFile,image)?"所选程序":"",process.Id);
                     }
                     alive.Add(process.Id);
+                    Tree.Confirm(process.Id,item.Name);
                     if(!item.Window && process.MainWindowHandle!=IntPtr.Zero) {
                         item.Window=true;
                         Record("窗口可见",item.Name,"首次观察到主窗口句柄",process.Id);
@@ -170,9 +174,11 @@ namespace ConnectorGenerator {
                 try {Attach(root.Directory);}
                 catch(Exception e) {Warn(root.Label+"目录无法监听，使用前后快照 · "+e.GetType().Name);}
             }
+            Tree.Start();
+            Data.ProcessMode=Tree.Mode;
             Poll(true);
             worker=new Thread(new ThreadStart(delegate {
-                while(!done.WaitOne(300))Sample();
+                while(!done.WaitOne(150))Sample();
             }));
             worker.IsBackground=true;
             worker.Start();
@@ -202,6 +208,8 @@ namespace ConnectorGenerator {
             if(!live)throw new InvalidOperationException("尚未开始");
             CloseWatchers();
             Sample();
+            Tree.Dispose();
+            Data.RelatedProcesses=Tree.Rows(true);
             foreach(var pair in processes)Record("结束时仍在运行",pair.Value.Name,"",pair.Key);
             Record("结束",scope.Title,"停止事件采集，开始核对文件");
             watch.Stop();
@@ -210,14 +218,16 @@ namespace ConnectorGenerator {
             Data.FinalFiles=after.Files.Count;
             Data.HashSkipped+=after.Skipped;
             Data.Final=before.Compare(after,Ms,"结束");
+            if(Data.Areas.Contains("附加")) Data.Contract="RA3Manager Connector v1 / v2（使用外部位置时必须用 v2）";
             var stable=new HashSet<string>(Data.Final.Changes.Select(x=>x.Path),Scope.Eq);
             Data.Temporary=touched.Where(p=>!stable.Contains(p)).OrderBy(k=>k,Scope.Eq).ToList();
             if(Data.LostEvents!=0)Warn("本轮事件量超过上限，时间线不完整。");
+            ExecutorProbe.Inspect(scope.Roots[0].Directory,Data,Warn);
             return Report.Write(scope.Output,Data);
         }
         public void Dispose() {
             if(closed)return;
-            closed=true;CloseWatchers();done.Dispose();
+            closed=true;CloseWatchers();Tree.Dispose();done.Dispose();
         }
     }
 }

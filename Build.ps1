@@ -23,9 +23,10 @@ try {
         $common+="/resource:contracts\v2\$kind.schema.json,$kind.v2.schema.json"
     }
     $model=$common+@('code\Engine.cs','code\platform\Profiles.cs','code\platform\Locations.cs','code\platform\Catalog.cs',
-        'code\platform\Transaction.cs','code\platform\Deployment.cs')
+        'code\platform\Transaction.cs','code\platform\Deployment.cs','code\platform\Runtime.cs','code\platform\RuntimeWatch.cs')
     Build-Program ConnectorRunner ($common+'code\platform\Runner.cs')
-    Build-Program ExecutorHost ($common+'code\platform\ExecutorHost.cs')
+    Build-Program ExecutorHost ($common+'code\platform\Runtime.cs'+'code\platform\ExecutorHost.cs')
+    Build-Program B2Watcher (@('/target:winexe','/r:System.Management.dll')+$common+@('code\platform\Runtime.cs','code\platform\B2Watcher.cs'))
     Build-Program PackAdapter ($common+@('code\Engine.cs','code\platform\PackAdapter.cs'))
     Build-Program RA3Manager (@('/target:winexe',
         '/win32manifest:code\setup.manifest','/win32icon:code\Corona.ico','/r:System.Drawing.dll','/r:System.Windows.Forms.dll')+$model+@('code\Controls.cs','code\Manager.cs'))

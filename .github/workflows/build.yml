@@ -29,6 +29,7 @@ jobs:
             code/RA3Manager.exe
             code/ConnectorRunner.exe
             code/ExecutorHost.exe
+            code/B2Watcher.exe
             code/PackAdapter.exe
             samples/
             Getting-started.md

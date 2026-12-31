@@ -8,6 +8,7 @@ class Mock {
 #endif
     static void Main(string[] args) {
         if(args.Length!=1)return;
+        if(args[0]=="outside"){Thread.Sleep(900);return;}
         if(args[0]=="game") {
             Console.WriteLine(DemoLibrary.Name());
 #if NATIVE_DEMO
@@ -22,6 +23,9 @@ class Mock {
         File.WriteAllText(Path.Combine(data,"Options.ini"),"[Example]\r\nenabled=1\r\nsecret=NEVER_EXPORT_THIS_VALUE\r\n");
         File.WriteAllText(Path.Combine(data,"temporary.log"),"dummy");
         File.Move(Path.Combine(data,"temporary.log"),Path.Combine(data,"ready.log"));
-        Thread.Sleep(1600);
+        using(var helper=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            Path.Combine(Path.GetDirectoryName(root),"Mock.exe"),"outside"){UseShellExecute=false,CreateNoWindow=true})) {
+            Thread.Sleep(1600);
+        }
     }
 }
